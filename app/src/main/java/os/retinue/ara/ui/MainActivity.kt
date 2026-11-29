@@ -1503,7 +1503,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     else -> settingsPage?.bridge?.back { closeSettings() } ?: closeSettings()
                 }
                 ShellDecisions.BackAction.WebBack -> webView?.goBack()
-                ShellDecisions.BackAction.StartPage -> retryLoad()
+                ShellDecisions.BackAction.StartPage -> {
+                    // The other instance's page stays out of the history, for the page's history.back() too.
+                    page.clearHistoryOnReady = true
+                    retryLoad()
+                }
                 ShellDecisions.BackAction.Ignore -> Unit
                 // Keep the WebView (and its page) alive rather than finishing.
                 ShellDecisions.BackAction.Leave -> moveTaskToBack(true)
