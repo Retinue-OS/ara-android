@@ -78,9 +78,12 @@ interface HealthSyncListener {
  * status stays the shown endpoint's.
  *
  * Syncs run when Ara comes to the front (auto-sync, at most every
- * [HealthSyncState.intervalMinutes]) and when the page asks
+ * [HealthSyncState.intervalMinutes]), when the page asks
  * (`RetinueShell.healthSync()`; always, a repeat within
- * [HealthSyncLogic.COLLAPSE_MS] is the same request). One runs at a time.
+ * [HealthSyncLogic.COLLAPSE_MS] is the same request) and when the owner sends
+ * a message from the dashboard (`RetinueShell.healthSyncForMessage()`,
+ * [syncForMessage]: never asks for anything, and a request while a sync runs
+ * queues one follow-up right after it, see [MessageSyncs]). One runs at a time.
  * The main thread coordinates; reading records, building the JSON and the
  * HTTP calls run on IO. No Google Play services: the client binds to the
  * platform's Health Connect (Android 14+) or the Health Connect app.
@@ -120,6 +123,9 @@ object HealthSyncRuntime {
 
     /** When a deliberate sync was last asked for (epoch ms), for collapsing repeats. */
     private var lastDeliberateAt = 0L
+
+    /** The message syncs' request ids: those the running sync covers, and the follow-up queued behind it. */
+    private val messages = MessageSyncs()
 
     /** The rounds on their way to the letterboxes, one per server (see [HealthRounds]). */
     private lateinit var rounds: HealthRounds
@@ -174,8 +180,21 @@ object HealthSyncRuntime {
                     if (stale && running != null) {
                         // Only the shown endpoint's sync was announced to the page.
                         val announced = !inBackground
+                        // Every message sync's id gets its final event: the
+                        // running one's, and the follow-up's, which will not run.
+                        // Taken before the join, during which a new sync may start.
+                        val ids = messages.end()
+                        val queued = messages.takeFollowUp().orEmpty()
                         running.cancelAndJoin()
-                        if (announced && switchedOff) emit(HealthSyncEvent.Skipped(SkipReason.Disabled))
+                        if (announced && switchedOff) {
+                            emit(HealthSyncEvent.Skipped(SkipReason.Disabled), ids)
+                        } else if (ids.isNotEmpty()) {
+                            emit(HealthSyncEvent.Error(HealthSyncEvent.CANCELLED), ids)
+                        }
+                        if (queued.isNotEmpty()) {
+                            val end = if (switchedOff) HealthSyncEvent.Skipped(SkipReason.Disabled) else HealthSyncEvent.Error(HealthSyncEvent.CANCELLED)
+                            emit(end, queued)
+                        }
                     }
                     publish()
                     withContext(Dispatchers.IO) { rounds.retainOnly(targets.enabledOrigins) }
@@ -235,6 +254,25 @@ object HealthSyncRuntime {
         scope.launch {
             loaded.await()
             start(trigger, requester)
+        }
+    }
+
+    /**
+     * The owner sent a message from the dashboard ([id]: the page's request
+     * id): a sync of the shown endpoint now, whatever the interval and
+     * auto-sync say, without asking for permissions or showing anything
+     * (whatever subset is granted is synced). While one runs, a follow-up is
+     * queued (or joined) to run right after it. Every id gets exactly one
+     * final event.
+     */
+    fun syncForMessage(id: String) {
+        scope.launch {
+            loaded.await()
+            // What Health Connect offers and grants is known from the last
+            // resume; when that says no sync can run, it is read again first
+            // (the user may have granted access meanwhile).
+            if (!available || permissions == PermissionState.None) refresh()
+            start(HealthTrigger.Message, requester = null, ids = listOf(id))
         }
     }
 
@@ -299,20 +337,32 @@ object HealthSyncRuntime {
         listener?.onHealthEvent(event)
     }
 
+    /** [event] once per message sync id of [ids] (once without an id for none). */
+    private fun emit(event: HealthSyncEvent, ids: List<String>) {
+        event.forIds(ids).forEach(::emit)
+    }
+
     /**
      * Decide (see [HealthSyncLogic.decide]) and start a sync: the shown
      * endpoint's, and after an automatic one the background servers' (each
-     * decides for itself, see [syncBackground]). Main thread, no suspension
-     * between check and start.
+     * decides for itself, see [syncBackground]). [ids] are the request ids
+     * of a message sync. Main thread, no suspension between check and start.
      */
-    private fun start(trigger: HealthTrigger, requester: HealthPermissionRequester?) {
+    private fun start(trigger: HealthTrigger, requester: HealthPermissionRequester?, ids: List<String> = emptyList()) {
         val active = job?.takeIf { it.isActive }
+        // A message while the shown endpoint's sync runs: that sync may have
+        // read Health Connect before a measurement just taken, so one more
+        // follows it (queued once; later requests join it).
+        if (trigger == HealthTrigger.Message && active != null && !inBackground) {
+            ids.forEach { messages.queue(it) }
+            return
+        }
         // A sync of the background servers is none the page knows of: a deliberate
-        // one does not wait for it (and for an end that is never reported) but
-        // takes its place. The servers left get theirs with the next automatic sync.
-        val replaced = active?.takeIf { inBackground && trigger.deliberate }
+        // or message one does not wait for it (and for an end that is never reported)
+        // but takes its place. The servers left get theirs with the next automatic sync.
+        val replaced = active?.takeIf { inBackground && trigger.onDemand }
         val running = active != null && replaced == null
-        val foreground = foregroundDue(trigger, running)
+        val foreground = foregroundDue(trigger, running, ids)
         // Background servers ride along with automatic syncs only: a deliberate
         // one is for the endpoint on screen.
         val background = trigger == HealthTrigger.Resume && !running && state.autoOnResume &&
@@ -321,7 +371,8 @@ object HealthSyncRuntime {
         inBackground = false
         job = scope.launch {
             replaced?.cancelAndJoin()
-            if (foreground) run(trigger, requester)
+            if (foreground) cover(trigger, requester, ids)
+            followUps()
             if (background) {
                 inBackground = true
                 try {
@@ -333,11 +384,29 @@ object HealthSyncRuntime {
         }
     }
 
-    /** Whether the shown endpoint's sync runs now (see [HealthSyncLogic.decide]); a skip is reported. */
-    private fun foregroundDue(trigger: HealthTrigger, running: Boolean): Boolean {
+    /** One sync of the shown endpoint, covering the message sync [ids] (their final events are its). */
+    private suspend fun cover(trigger: HealthTrigger, requester: HealthPermissionRequester?, ids: List<String>) {
+        messages.begin(ids)
+        run(trigger, requester, ids)
+        messages.end()
+    }
+
+    /** The message syncs queued while the last one ran, one after another until none is queued. */
+    private suspend fun followUps() {
+        while (true) {
+            val ids = messages.takeFollowUp() ?: return
+            if (foregroundDue(HealthTrigger.Message, running = false, ids = ids)) cover(HealthTrigger.Message, null, ids)
+        }
+    }
+
+    /**
+     * Whether the shown endpoint's sync runs now (see [HealthSyncLogic.decide]);
+     * a skip is reported (once per message sync id of [ids]).
+     */
+    private fun foregroundDue(trigger: HealthTrigger, running: Boolean, ids: List<String> = emptyList()): Boolean {
         // The endpoint's own switch comes first: off, nothing is read for it.
         if (!uploadEnabled) {
-            if (trigger.deliberate) emit(HealthSyncEvent.Skipped(SkipReason.Disabled))
+            if (trigger.onDemand) emit(HealthSyncEvent.Skipped(SkipReason.Disabled), ids)
             return false
         }
         val now = System.currentTimeMillis()
@@ -357,12 +426,24 @@ object HealthSyncRuntime {
         when (decision) {
             SyncDecision.Ignore -> return false
             is SyncDecision.Skip -> {
-                emit(HealthSyncEvent.Skipped(decision.reason))
+                emit(HealthSyncEvent.Skipped(decision.reason), ids)
                 return false
             }
             SyncDecision.Run -> Unit
         }
-        if (trigger.deliberate) {
+        if (trigger == HealthTrigger.Message) {
+            // Never asks: without Health Connect, or with nothing granted, it is
+            // skipped at once and leaves the stored state alone.
+            val gate = when {
+                !available -> SkipReason.Unavailable
+                permissions == PermissionState.None -> SkipReason.NoPermission
+                else -> null
+            }
+            if (gate != null) {
+                emit(HealthSyncEvent.Skipped(gate), ids)
+                return false
+            }
+        } else if (trigger.deliberate) {
             lastDeliberateAt = now
         } else if (!available || permissions == PermissionState.None) {
             // Nothing can come of an automatic sync here (no Health Connect,
@@ -425,8 +506,9 @@ object HealthSyncRuntime {
         }
     }
 
-    private suspend fun run(trigger: HealthTrigger, requester: HealthPermissionRequester?) {
-        emit(HealthSyncEvent.Started(trigger))
+    /** The shown endpoint's sync; its events go once per message sync id of [ids] (once without an id for none). */
+    private suspend fun run(trigger: HealthTrigger, requester: HealthPermissionRequester?, ids: List<String> = emptyList()) {
+        emit(HealthSyncEvent.Started(trigger), ids)
         save { it.copy(lastAttemptAt = System.currentTimeMillis()) }
         // The endpoint this sync is for, read once: [start] checked the switch,
         // but the settings may have changed while the attempt was saved. Its own
@@ -458,18 +540,18 @@ object HealthSyncRuntime {
                         }
                     }
                 }
-                emit(HealthSyncEvent.Done(outcome.count))
+                emit(HealthSyncEvent.Done(outcome.count), ids)
             }
             is SyncOutcome.Skipped -> {
                 save {
                     val s = it.copy(lastResult = SyncResult.Skipped, lastError = outcome.reason.key, lastCount = null)
                     if (outcome.reason == SkipReason.NoBackendSupport) s.backedOff(origin) else s
                 }
-                emit(HealthSyncEvent.Skipped(outcome.reason))
+                emit(HealthSyncEvent.Skipped(outcome.reason), ids)
             }
             is SyncOutcome.Failed -> {
                 save { it.copy(lastResult = SyncResult.Error, lastError = outcome.message, lastCount = null).backedOff(origin) }
-                emit(HealthSyncEvent.Error(outcome.message))
+                emit(HealthSyncEvent.Error(outcome.message), ids)
             }
         }
     }

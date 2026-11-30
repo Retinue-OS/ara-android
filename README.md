@@ -114,7 +114,8 @@ server.
 - JavaScript, DOM storage and service workers are on; media may play without a
   tap (a wake arrives without one, and the web app's chime and voice-activity
   detector need audio to start).
-- The user agent ends in ` RetinueShell/7 (Android)` (7: the chamber-app
+- The user agent ends in ` RetinueShell/8 (Android)` (8:
+  `healthSyncForMessage`; 7: the chamber-app
   members `speak`, `notify`, `remindersChanged`; 6: `placeCall`; 5: the
   keyboard for other devices; 4: the app has a settings page of its own and
   holds the dashboard's per-device preferences; 3: the endpoint members of the
@@ -210,6 +211,13 @@ The web app detects the shell and talks to it through:
   text-to-speech; a `speak` event `{id, state: "done"|"error"}` follows),
   `notify(title, body)` (an immediate notification while the page is open)
   and `remindersChanged()` (fetch the reminder plan again).
+  RetinueShell/8 adds `healthSyncForMessage(opts)` with `opts` `{id}` (an
+  object or its JSON; `id` 1–64 of `A–Z a–z 0–9 . _ : -`): the owner sent a
+  message, so the shown endpoint's health data is synced at once, in
+  parallel with Ara's turn (see [Health Connect sync](#health-connect-sync)).
+  It returns at once `"started"` or `"skipped:<reason>"` (`bad-id`,
+  `disabled`, `unavailable`, `no-permission`; no event follows a skip
+  returned here), never shows anything and never asks for permissions.
   `setVoiceActive(true)` (the page has the mic open, or holds a continuous
   conversation) keeps the screen on and pauses wake detection until
   `setVoiceActive(false)`, however long that takes. As a safety net, a
@@ -233,7 +241,10 @@ The web app detects the shell and talks to it through:
   Health sync sends `type` `health-sync` with a `state`: `started` (with
   `trigger`), `done` (`count`), `error` (`error`) or `skipped` (`reason`:
   `interval`, `no-permission`, `unavailable`, `no-backend-support`,
-  `disabled`); a changed endpoint list sends `type` `endpoints`, changed
+  `disabled`); each event about a `healthSyncForMessage` request carries its
+  `id` (a sync covering several requests sends one event per id), and every
+  such request gets exactly one final event (`done`, `error` or `skipped`;
+  `error` `cancelled` when another endpoint was shown first); a changed endpoint list sends `type` `endpoints`, changed
   per-device preferences `type` `device-settings` with the `keys` that
   changed. The keyboard sends `type` `keyboard` with a `state`: `typed`
   (`count`, the characters typed — a CRLF line break as one; a key press
@@ -440,6 +451,20 @@ app, or the `/sync-health` page) always runs; asking again within 5 s, or while 
 the same request. It is the only one that asks for permissions, through Health
 Connect's own dialog: whenever nothing is granted, and once when only some
 types are. Its trigger is `link` on `<base>/sync-health`, `manual` elsewhere.
+A **message sync** (`healthSyncForMessage`, trigger `message`) is what the
+dashboard asks for when the owner sends a message, so Ara's turn can find
+fresh data when it needs it (with a Changes token, a sync with nothing new
+costs one small read and the probe). It runs whatever the interval and
+`setHealthAutoSync` say, for the shown endpoint only (background endpoints are
+not synced by it), never shows anything and never asks for permissions: it
+syncs whatever subset is granted, and with nothing granted or no Health
+Connect it is skipped (`no-permission`, `unavailable`). While the server
+backs off for want of a letterbox it is skipped as `no-backend-support`;
+otherwise back-off, tokens and rounds work as for any sync. If a sync is
+already running, it may have read Health Connect before a measurement just
+taken, so exactly one follow-up sync is queued to run right after it; further
+requests while that follow-up waits join it. Every request's `id` comes back
+on the events of the one sync that covers it.
 One sync runs at a time; Health Connect and the network are used off the main
 thread.
 
@@ -500,7 +525,7 @@ waits and always probes again.
 
 ```json
 {"schema": "retinue-health-connect/1", "batch_id": "<uuid4 per round>",
- "sync": {"kind": "changes|initial|resync", "trigger": "resume|manual|link",
+ "sync": {"kind": "changes|initial|resync", "trigger": "resume|manual|link|message",
           "requested_types": ["HeartRateRecord", "…"],
           "window_start": "<ISO, initial/resync only>", "part": 1, "parts": 3},
  "client": {"app": "os.retinue.ara", "version": "<versionName>", "android_sdk": 35},

@@ -24,10 +24,19 @@ enum class HealthTrigger(val key: String) {
 
     /** As [Manual], from the `/sync-health` page a thread or an intent link opened. */
     Link("link"),
+
+    /**
+     * The owner sent a message from the dashboard (`RetinueShell.healthSyncForMessage`):
+     * fresh data for Ara's turn. Never asks for permissions; see [HealthSyncLogic.decide].
+     */
+    Message("message"),
     ;
 
-    /** A sync the user asked for: it always runs, never waits for the interval. */
-    val deliberate: Boolean get() = this != Resume
+    /** A sync the user asked for: it always runs, never waits for the interval, and may ask for permissions. */
+    val deliberate: Boolean get() = this == Manual || this == Link
+
+    /** A sync for the endpoint on screen that does not wait for the interval or auto-sync: a deliberate or a message sync. */
+    val onDemand: Boolean get() = deliberate || this == Message
 }
 
 /** The envelope's `sync.kind`. */
@@ -92,12 +101,29 @@ data class HealthSyncStatus(
     }
 }
 
-/** A sync event for the page: `retinue-shell` with `{type: 'health-sync', state, …}`. */
+/**
+ * A sync event for the page: `retinue-shell` with `{type: 'health-sync', state, …}`.
+ * [id] is the request id of a message sync (`healthSyncForMessage`) the
+ * event is about; a sync covering several sends one event per id.
+ */
 sealed class HealthSyncEvent(val state: String) {
-    data class Started(val trigger: HealthTrigger) : HealthSyncEvent("started")
-    data class Done(val count: Int) : HealthSyncEvent("done")
-    data class Error(val error: String) : HealthSyncEvent("error")
-    data class Skipped(val reason: SkipReason) : HealthSyncEvent("skipped")
+    abstract val id: String?
+
+    data class Started(val trigger: HealthTrigger, override val id: String? = null) : HealthSyncEvent("started")
+    data class Done(val count: Int, override val id: String? = null) : HealthSyncEvent("done")
+    data class Error(val error: String, override val id: String? = null) : HealthSyncEvent("error")
+    data class Skipped(val reason: SkipReason, override val id: String? = null) : HealthSyncEvent("skipped")
+
+    /** The same event, about the message sync [id]. */
+    fun withId(id: String?): HealthSyncEvent = when (this) {
+        is Started -> copy(id = id)
+        is Done -> copy(id = id)
+        is Error -> copy(id = id)
+        is Skipped -> copy(id = id)
+    }
+
+    /** This event once per id of [ids] (each about its own request); once without an id for none. */
+    fun forIds(ids: List<String>): List<HealthSyncEvent> = if (ids.isEmpty()) listOf(this) else ids.map { withId(it) }
 
     /** The event's `detail` fields besides `type`. */
     fun detail(): JsonObject = buildJsonObject {
@@ -108,7 +134,57 @@ sealed class HealthSyncEvent(val state: String) {
             is Error -> put("error", error)
             is Skipped -> put("reason", reason.key)
         }
+        id?.let { put("id", it) }
     }
+
+    companion object {
+        /** The `error` of a message sync stopped because another endpoint was shown. */
+        const val CANCELLED = "cancelled"
+    }
+}
+
+/**
+ * The request ids of message syncs (`RetinueShell.healthSyncForMessage`):
+ * those the running sync covers, and the one follow-up queued behind it. A
+ * request while a sync runs cannot be covered by it (it may have read Health
+ * Connect before a measurement just taken), so exactly one follow-up is
+ * queued to run right after it, and every later request joins that one. Each
+ * id is covered by exactly one sync, whose final event carries it. Main thread.
+ */
+class MessageSyncs {
+    /** The ids the running sync covers (empty for none, or a sync no message asked for). */
+    var running: List<String> = emptyList()
+        private set
+
+    private var followUp: MutableList<String>? = null
+
+    /** A follow-up is queued. */
+    val queued: Boolean get() = followUp != null
+
+    /** The ids the queued follow-up will cover. */
+    val queuedIds: List<String> get() = followUp?.toList().orEmpty()
+
+    /** A request while a sync runs: queues the follow-up, or joins it. True when this queued it. */
+    fun queue(id: String): Boolean {
+        val f = followUp
+        if (f == null) {
+            followUp = mutableListOf(id)
+            return true
+        }
+        if (id !in f) f.add(id)
+        return false
+    }
+
+    /** A sync starts that covers [ids]. */
+    fun begin(ids: List<String>) {
+        running = ids.distinct()
+    }
+
+    /** The running sync ended (or was stopped): the ids it covered, which get its final event. */
+    fun end(): List<String> = running.also { running = emptyList() }
+
+    /** The queued follow-up's ids, now to be started (or answered); null when none is queued. */
+    fun takeFollowUp(): List<String>? = followUp?.toList().also { followUp = null }
 }
 
 /** The answer to the `PUT` of one part into the letterbox (`<origin>/inbox/`). */
@@ -232,7 +308,11 @@ object HealthSyncLogic {
      * 0 for none; see [backoffMs]): until then they are skipped for
      * [backoffReason]. Deliberate ones always run, unless one is running
      * ([running]) or one was asked for less than [COLLAPSE_MS] ago
-     * ([lastDeliberateAt]).
+     * ([lastDeliberateAt]). A message sync ([HealthTrigger.Message]) runs
+     * whatever the interval and auto-sync say, and does not collapse (the
+     * runtime queues a follow-up behind one running); only while the server
+     * backs off because it has no letterbox ([backoffReason]
+     * [SkipReason.NoBackendSupport]) is it skipped, for that reason.
      */
     fun decide(
         trigger: HealthTrigger,
@@ -246,6 +326,11 @@ object HealthSyncLogic {
         backoffReason: SkipReason = SkipReason.Interval,
     ): SyncDecision {
         if (running) return SyncDecision.Ignore
+        if (trigger == HealthTrigger.Message) {
+            val backoffLeft = backoffUntil - now
+            val absent = backoffReason == SkipReason.NoBackendSupport && backoffLeft > 0 && backoffLeft <= MAX_BACKOFF_MINUTES * 60_000L
+            return if (absent) SyncDecision.Skip(SkipReason.NoBackendSupport) else SyncDecision.Run
+        }
         if (trigger.deliberate) {
             val since = now - lastDeliberateAt
             return if (lastDeliberateAt > 0 && since in 0 until COLLAPSE_MS) SyncDecision.Ignore else SyncDecision.Run

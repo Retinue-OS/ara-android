@@ -1945,6 +1945,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 HealthSyncLogic.triggerFor(webView?.url, settings.base),
                 healthPermissionRequester,
             )
+            is WebMessage.HealthSyncForMessage -> HealthSyncRuntime.syncForMessage(message.id)
             is WebMessage.HealthSyncInterval -> HealthSyncRuntime.setInterval(message.minutes)
             is WebMessage.HealthAutoSync -> HealthSyncRuntime.setAutoSync(message.on)
             is WebMessage.DeviceSet -> viewModel.setDeviceWebSetting(message.key, message.value)

@@ -243,7 +243,37 @@ assert.equal(JSON.parse(window.RetinueShell.healthSyncStatus()).min_interval_min
   assert.equal(shell.healthConnectAvailable(), 'false');
   assert.equal(after.last_count, 3);
   assert.equal('extra' in after, false);
+
+  // healthSyncForMessage (RetinueShell/8): answered at once from the status copy.
+  ctx.__retinueShellReceive({ type: 'health.status', status });
+  posts.length = 0;
+  assert.equal(shell.healthSyncForMessage({ id: 'msg-1' }), 'started');
+  assert.equal(shell.healthSyncForMessage('{"id":"t:2.a_b"}'), 'started');
+  assert.equal(shell.healthSyncForMessage({}), 'skipped:bad-id');
+  assert.equal(shell.healthSyncForMessage(), 'skipped:bad-id');
+  assert.equal(shell.healthSyncForMessage({ id: '' }), 'skipped:bad-id');
+  assert.equal(shell.healthSyncForMessage({ id: 'a b' }), 'skipped:bad-id');
+  assert.equal(shell.healthSyncForMessage({ id: 'x'.repeat(65) }), 'skipped:bad-id');
+  assert.equal(shell.healthSyncForMessage({ id: 7 }), 'skipped:bad-id');
+  assert.deepEqual(posts, [
+    { type: 'health.syncForMessage', id: 'msg-1' },
+    { type: 'health.syncForMessage', id: 't:2.a_b' },
+  ]);
+  posts.length = 0;
+  ctx.__retinueShellReceive({ type: 'health.status', status: { ...status, enabled: false } });
+  assert.equal(shell.healthSyncForMessage({ id: 'm' }), 'skipped:disabled');
+  ctx.__retinueShellReceive({ type: 'health.status', status: { ...status, available: false } });
+  assert.equal(shell.healthSyncForMessage({ id: 'm' }), 'skipped:unavailable');
+  ctx.__retinueShellReceive({ type: 'health.status', status: { ...status, permissions: 'none' } });
+  assert.equal(shell.healthSyncForMessage({ id: 'm' }), 'skipped:no-permission');
+  assert.deepEqual(posts, []);
+  // The status is unchanged by it.
+  ctx.__retinueShellReceive({ type: 'health.status', status });
+  shell.healthSyncForMessage({ id: 'm' });
+  assert.deepEqual(JSON.parse(shell.healthSyncStatus()), status);
 }
+// The bare asset (no status baked in): disabled, nothing posted.
+assert.equal(window.RetinueShell.healthSyncForMessage({ id: 'm' }), 'skipped:disabled');
 console.log('health bridge tests passed');
 
 // ---- Endpoints: the baked list, the pushed list, and what the page may ask ----
