@@ -15,7 +15,9 @@
 //     keyboardCancel(), (RetinueShell/6) placeCall(number), whose outcome
 //     comes as a `call` event, and (RetinueShell/7) for chamber apps:
 //     speak(text, lang, id), answered by a `speak` event, notify(title, body)
-//     and remindersChanged(). Shell -> web events arrive as
+//     and remindersChanged(), and (RetinueShell/8)
+//     healthSyncForMessage(opts), a silent sync when the owner sends a
+//     message. Shell -> web events arrive as
 //     `retinue-shell` CustomEvents dispatched on window; the shell checks
 //     whether a page listener ran for them (see below).
 //
@@ -155,6 +157,8 @@
     return opts && typeof opts === 'object' ? opts : {};
   }
   function keyboardId(o) { return typeof o.id === 'string' && o.id ? o.id : undefined; }
+  // The request ids the shell echoes (KeyboardLogic.cleanId).
+  var HEALTH_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 
   var shell = {
     platform: 'android',
@@ -201,6 +205,25 @@
     // returns at once, the outcome comes as `health-sync` events.
     healthSync: function () { post({ type: 'health.sync' }); },
     healthSyncStatus: function () { return JSON.stringify(health); },
+    // RetinueShell/8: the owner sent a message; sync the shown endpoint now,
+    // in parallel with Ara's turn. opts {id} (an object or its JSON; id 1-64
+    // of A-Z a-z 0-9 . _ : -). Never shows anything and never asks for
+    // permissions: whatever is granted is synced. Returns at once "started"
+    // (every `health-sync` event about it carries the id, and exactly one
+    // final one comes: done, error or skipped) or "skipped:<reason>"
+    // (bad-id, disabled, unavailable, no-permission), after which no event
+    // comes. A request while a sync runs is covered by one follow-up sync
+    // right after it.
+    healthSyncForMessage: function (opts) {
+      var o = keyboardOpts(opts);
+      var id = typeof o.id === 'string' && HEALTH_ID.test(o.id) ? o.id : null;
+      if (!id) return 'skipped:bad-id';
+      if (!health.enabled) return 'skipped:disabled';
+      if (!health.available) return 'skipped:unavailable';
+      if (health.permissions === 'none') return 'skipped:no-permission';
+      post({ type: 'health.syncForMessage', id: id });
+      return 'started';
+    },
     setHealthSyncInterval: function (minutes) {
       var n = Math.floor(Number(minutes));
       if (!(n >= 1)) return;

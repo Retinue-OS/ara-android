@@ -20,6 +20,7 @@ import os.retinue.ara.health.ChangesToken
 import os.retinue.ara.health.ClientInfo
 import os.retinue.ara.health.Collected
 import os.retinue.ara.health.HealthConnectSource
+import os.retinue.ara.health.HealthPermissionRequester
 import os.retinue.ara.health.HealthRecords
 import os.retinue.ara.health.HealthRound
 import os.retinue.ara.health.HealthRounds
@@ -88,9 +89,10 @@ class HealthSyncerTest {
         origin: String? = originA,
         state: State = State(),
         trigger: HealthTrigger = HealthTrigger.Resume,
+        requester: HealthPermissionRequester? = null,
     ): SyncOutcome = HealthSyncer(source, letterbox, rounds, ClientInfo("os.retinue.ara", "test", 35)).sync(
         trigger = trigger,
-        requester = null,
+        requester = requester,
         origin = origin,
         state = { state.value },
         update = { change -> state.value = change(state.value) },
@@ -285,5 +287,29 @@ class HealthSyncerTest {
             listOf(buildJsonObject { put("op", "delete"); put("id", "id-0") }, buildJsonObject { put("op", "delete"); put("id", "id-1") }),
             body["changes"]!!.jsonArray.toList(),
         )
+    }
+
+    @Test
+    fun aMessageSyncNeverAsksAndSyncsWhatIsGranted() = runBlocking {
+        val steps = HealthRecords.READ_PERMISSIONS.filter { it.contains("STEPS") }.toSet()
+        assertTrue(steps.isNotEmpty())
+        var asked = 0
+        val requester = HealthPermissionRequester { asked++ }
+        val source = FakeSource(granted = steps, changes = 2)
+        val letterbox = FakeLetterbox()
+        val state = State()
+        val outcome = sync(source, letterbox, state = state, trigger = HealthTrigger.Message, requester = requester)
+        assertEquals(0, asked)
+        assertFalse(state.value.permissionsAsked)
+        assertTrue(outcome is SyncOutcome.Done && outcome.count == 2, outcome.toString())
+        val body = Json.parseToJsonElement(letterbox.puts.single().second).jsonObject
+        val sync = body["sync"]!!.jsonObject
+        assertEquals("message", sync["trigger"]!!.jsonPrimitive.content)
+        assertEquals(listOf("StepsRecord"), sync["requested_types"]!!.jsonArray.map { it.jsonPrimitive.content })
+
+        // With nothing granted, it is skipped rather than asking.
+        val none = sync(FakeSource(granted = emptySet()), FakeLetterbox(), trigger = HealthTrigger.Message, requester = requester)
+        assertEquals(SyncOutcome.Skipped(SkipReason.NoPermission), none)
+        assertEquals(0, asked)
     }
 }
