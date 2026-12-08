@@ -1,0 +1,99 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Roboto,"Noto Sans","DejaVu Sans",Arial,sans-serif;background:#fff;padding:20px;display:flex;flex-wrap:wrap;gap:24px}
+.phone{width:360px;height:740px;background:#111318;border-radius:28px;border:6px solid #2a2d33;overflow:hidden;display:flex;flex-direction:column;color:#e3e2e9}
+.status{height:26px;font-size:12px;padding:6px 18px;display:flex;justify-content:space-between;color:#c4c6d0}
+.appbar{height:48px;display:flex;align-items:center;padding:0 16px;font-size:17px;font-weight:500;border-bottom:1px solid #2a2d33}
+.appbar small{font-size:11px;color:#8e9099;margin-left:8px;font-weight:400}
+.chat{flex:1;padding:12px;display:flex;flex-direction:column;gap:8px;justify-content:flex-end;min-height:0;overflow:hidden}
+.b{max-width:78%;padding:8px 12px;border-radius:16px;font-size:13.5px;line-height:1.35}
+.in{background:#2a2d33;align-self:flex-start}.out{background:#33476e;align-self:flex-end}
+.field{margin:0 10px 8px;border:1px solid #44474e;border-radius:22px;padding:9px 14px;font-size:13.5px;min-height:38px;color:#8e9099;display:flex;align-items:center;gap:8px}
+.field.filled{color:#e3e2e9}
+.field .caret{width:1.5px;height:17px;background:#a8c7fa;flex:none}
+.login{flex:1;padding:40px 24px;display:flex;flex-direction:column;gap:14px}
+.login label{font-size:12px;color:#8e9099}
+.login .inp{border:1px solid #44474e;border-radius:8px;padding:11px 12px;font-size:14px}
+.login .inp.focus{border-color:#a8c7fa}
+.ime{background:#1b1d23;border-top:1px solid #2a2d33;padding:8px}
+.row{display:flex;gap:8px}
+.draft{flex:1;background:#0e1014;border:1px solid #44474e;border-radius:12px;padding:10px 12px;font-size:14.5px;line-height:1.4;min-height:118px;position:relative}
+.draft .ph{color:#6f727a}
+.draft .c{display:inline-block;width:1.5px;height:17px;background:#a8c7fa;vertical-align:-3px;margin-left:1px}
+.side{display:flex;flex-direction:column;gap:8px}
+.ib{width:46px;height:34px;border-radius:12px;background:#2a2d33;display:flex;align-items:center;justify-content:center;flex:none}
+.side .ib{height:auto;flex:1}
+.ib.on{background:#a8c7fa}.ib.on svg{stroke:#0b2a5c}.ib.on svg .f{fill:#0b2a5c}
+svg{stroke:#e3e2e9;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+svg .f{fill:#e3e2e9;stroke:none}
+.btns{display:flex;gap:8px;margin-top:8px}
+.btn{flex:1;height:42px;border-radius:21px;display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:500;gap:6px}
+.tonal{background:#33476e;color:#d6e3ff}.prim{background:#a8c7fa;color:#0b2a5c}
+.btn.dis{opacity:.35}
+.util{display:flex;justify-content:space-between;margin-top:8px;font-size:11.5px;color:#8e9099;padding:0 4px;align-items:center}
+.chip{border:1px solid #44474e;border-radius:10px;padding:4px 9px}
+.line{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.one{flex:1;background:#0e1014;border:1px solid #44474e;border-radius:10px;padding:7px 10px;font-size:13.5px;white-space:nowrap;overflow:hidden;display:flex;justify-content:flex-end}
+.one span{white-space:nowrap}
+.sug{display:flex;margin-bottom:6px;font-size:13.5px;text-align:center}
+.sug div{flex:1;padding:6px 0;border-right:1px solid #2a2d33}.sug div:last-child{border:0}.sug b{color:#a8c7fa;font-weight:500}
+.keys{display:flex;flex-direction:column;gap:6px}
+.kr{display:flex;gap:4px;justify-content:center}
+.k{flex:1;max-width:31px;height:40px;border-radius:6px;background:#2f3239;display:flex;align-items:center;justify-content:center;font-size:15px}
+.k.w{max-width:46px;flex:1.5;background:#23262c;font-size:12px}.k.sp{max-width:none;flex:5}.k.go{background:#a8c7fa;color:#0b2a5c}
+.dasher{height:250px;border-radius:10px;overflow:hidden;background:#0e1014;position:relative}
+.note{font-size:11.5px;color:#8e9099;text-align:center;padding:6px 4px 2px}
+.wave{display:flex;gap:3px;align-items:center;justify-content:center;height:22px;margin-top:6px}
+.wave i{width:3px;background:#a8c7fa;border-radius:2px}
+.hl{background:#33476e;border-radius:3px}
+.tag{position:absolute;right:8px;bottom:6px;font-size:10.5px;color:#8e9099}
+.spin{width:14px;height:14px;border:2px solid #d6e3ff;border-top-color:transparent;border-radius:50%}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<g id="mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></g>
+<g id="kb"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9.5 14h5"/></g>
+<g id="da"><path d="M3 12h7"/><rect x="10" y="4" width="11" height="16" rx="1.5"/><path d="M14 4v16M14 9h7M14 15h7"/></g>
+<g id="up"><path d="M12 19V6M6 12l6-6 6 6"/></g>
+<g id="sp"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.200-1.8z"/><path d="M19 16l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/></g>
+<g id="x"><path d="M6 6l12 12M18 6L6 18"/></g>
+</defs></svg>
+<script>
+const ic=(n,s=22)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24"><use href="#${n}"/></svg>`;
+const chat=(field,filled)=>`<div class="status"><span>9:41</span><span>▮▮▮ 82%</span></div>
+<div class="appbar">Jordan <small>any messaging app</small></div>
+<div class="chat"><div class="b in">Are you still coming on Thursday? We need to decide on the venue by tomorrow.</div><div class="b out">Let me check and get back to you.</div><div class="b in">Ok. The room at the library is free 14–16h.</div></div>
+<div class="field ${filled?'filled':''}">${field}</div>`;
+const side=on=>`<div class="side">${['mic','da','kb'].map(n=>`<div class="ib ${on==n?'on':''}">${ic(n)}</div>`).join('')}</div>`;
+const btns=(p='',t='')=>`<div class="btns"><div class="btn tonal ${p=='dis'?'dis':''}">${p=='busy'?'<div class="spin"></div> Asking Ara…':ic('sp',18)+' Process'}</div><div class="btn prim ${t}">${ic('up',18)} Type it in</div></div>`;
+const util=`<div class="util"><span class="chip">⤓ Pull in field text</span><span class="chip">⌨ Other keyboard</span></div>`;
+const big=(draft,on,p,t,extra='')=>`<div class="ime"><div class="row"><div class="draft">${draft}</div>${side(on)}</div>${extra}${btns(p,t)}${util}</div>`;
+const line=(txt,on)=>`<div class="line"><div class="one"><span>${txt}<span class="c" style="display:inline-block;width:1.5px;height:15px;background:#a8c7fa;vertical-align:-3px"></span></span></div><div class="ib ${on=='mic'?'on':''}">${ic('mic',19)}</div><div class="ib ${on=='da'?'on':''}">${ic('da',19)}</div><div class="ib ${on=='kb'?'on':''}">${ic('kb',19)}</div></div>`;
+const kr=(s,pre='',post='')=>`<div class="kr">${pre}${[...s].map(c=>`<div class="k">${c}</div>`).join('')}${post}</div>`;
+const keys=`<div class="keys">${kr('qwertzuiop')}${kr('asdfghjkl')}${kr('yxcvbnm','<div class="k w">⇧</div>','<div class="k w">⌫</div>')}<div class="kr"><div class="k w">?123</div><div class="k">,</div><div class="k sp"></div><div class="k">.</div><div class="k w go">↵</div></div></div>`;
+const dasher=`<div class="dasher"><svg width="100%" height="250" viewBox="0 0 332 250" preserveAspectRatio="none" style="stroke-width:1">
+<rect x="150" y="0" width="182" height="250" fill="#1d2a1f" stroke="none"/>
+<rect x="190" y="6" width="142" height="40" fill="#5b4a1e" stroke="#111"/><text x="198" y="31" font-size="15" fill="#ffe9a8" stroke="none">a</text>
+<rect x="100" y="48" width="232" height="128" fill="#234a63" stroke="#111"/><text x="110" y="118" font-size="24" fill="#cfe9ff" stroke="none">l</text>
+<rect x="180" y="52" width="152" height="30" fill="#5b4a1e" stroke="#111"/><text x="188" y="72" font-size="13" fill="#ffe9a8" stroke="none">a</text>
+<rect x="150" y="84" width="182" height="74" fill="#3d5a2a" stroke="#111"/><text x="158" y="126" font-size="19" fill="#dcf5c2" stroke="none">i</text>
+<rect x="215" y="88" width="117" height="50" fill="#234a63" stroke="#111"/><text x="222" y="118" font-size="16" fill="#cfe9ff" stroke="none">b</text>
+<rect x="262" y="92" width="70" height="34" fill="#5a2f4c" stroke="#111"/><text x="268" y="114" font-size="13" fill="#ffd3ee" stroke="none">rary</text>
+<rect x="225" y="140" width="107" height="16" fill="#5b4a1e" stroke="#111"/><text x="232" y="152" font-size="10" fill="#ffe9a8" stroke="none">k</text>
+<rect x="200" y="160" width="132" height="14" fill="#5a2f4c" stroke="#111"/><text x="206" y="171" font-size="10" fill="#ffd3ee" stroke="none">o</text>
+<rect x="200" y="178" width="132" height="30" fill="#3d5a2a" stroke="#111"/><text x="208" y="198" font-size="13" fill="#dcf5c2" stroke="none">m</text>
+<rect x="215" y="210" width="117" height="36" fill="#444" stroke="#111"/><text x="222" y="232" font-size="13" fill="#ddd" stroke="none">␣</text>
+<path d="M166 0v250M0 125h332" stroke="#8e9099" stroke-dasharray="3 4"/>
+<path d="M166 125L250 108" stroke="#ff6b6b" stroke-width="2"/><circle cx="250" cy="108" r="13" fill="#ff6b6b33" stroke="#ff6b6b" stroke-width="1.5"/>
+</svg></div>`;
+const S={
+"1-empty":chat('Message',0)+big('<span class="ph">Write or dictate here. Nothing reaches the app until you tap “Type it in”.</span>','', 'dis','dis'),
+"2-dictating":chat('Message',0)+big('Yes I can come on Thursday the library room is fine for me can we say half past two<span class="c"></span><div class="tag">listening…</div>','mic','','', '<div class="wave">'+[6,12,18,9,20,14,7,16,22,10,5,13,19,8].map(h=>`<i style="height:${h}px"></i>`).join('')+'</div>'),
+"3-process-instruction":chat('Message',0)+big('Yes I can come on Thursday the library room is fine for me can we say half past two<br><br><span class="hl">make this friendly and short, and offer to bring the projector</span><span class="c"></span>','','busy','dis'),
+"4-processed":chat('Message',0)+big('Yes, Thursday works! The library room is fine – shall we say 14:30? I can bring the projector.<span class="c"></span>','','',''),
+"5-typed-in":chat('Yes, Thursday works! The library room is fine – shall we say 14:30? I can bring the projector.<span class="caret"></span>',1)+big('<span class="ph">Write or dictate here. Nothing reaches the app until you tap “Type it in”.</span>','','dis','dis'),
+"6-keyboard":chat('Message',0)+`<div class="ime">${line('Yes, Thursday works! The library room is fine – shall we say 14:30? I can bring the proj','kb')}<div class="sug"><div>project</div><div><b>projector</b></div><div>projection</div></div>${keys}<div class="note">Tap the draft line to go back to the large view with Process / Type it in</div></div>`,
+"7-dasher":chat('Message',0)+`<div class="ime">${line('Yes, Thursday works! The l','da')}${dasher}<div class="note">Words from the custom dictionary get larger boxes · tap the draft line to go back</div></div>`,
+"8-password":`<div class="status"><span>9:41</span><span>▮▮▮ 82%</span></div><div class="appbar">Sign in <small>any app</small></div><div class="login"><label>Email</label><div class="inp">jordan@example.org</div><label>Password</label><div class="inp focus">••••••••<span style="display:inline-block;width:1.5px;height:16px;background:#a8c7fa;vertical-align:-3px;margin-left:1px"></span></div></div><div class="ime"><div class="note" style="padding:2px 4px 8px">Password field: keys go straight to the app. No draft, no Ara, nothing learned.</div>${keys}<div class="util"><span></span><span class="chip">⌨ Other keyboard</span></div></div>`
+};
+for(const[k,v]of Object.entries(S)){const d=document.createElement('div');d.className='phone';d.id='s'+k;d.innerHTML=v;document.body.appendChild(d)}
+</script></body></html>
