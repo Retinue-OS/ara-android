@@ -60,6 +60,18 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val _shortcuts = MutableStateFlow<List<PinnedShortcut>>(emptyList())
     val shortcuts: StateFlow<List<PinnedShortcut>> = _shortcuts.asStateFlow()
 
+    /** The web addresses known for pinned shortcuts, by key (see [AraStore.shortcutUrls]). */
+    val shortcutUrls: StateFlow<Map<String, String>> =
+        store.shortcutUrls.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * The shortcut keys on the bar, in folders or in All apps whose shortcut
+     * the browser removed or disabled (see [ShortcutState]); refreshed with the
+     * apps. Empty while Ara cannot tell (not the default home app).
+     */
+    private val _brokenShortcuts = MutableStateFlow<Set<String>>(emptySet())
+    val brokenShortcuts: StateFlow<Set<String>> = _brokenShortcuts.asStateFlow()
+
     /**
      * The shown endpoint's chamber apps (see [ChamberApps]) as the entries
      * they become on the bar or in a folder, ids still to be made: listed in
@@ -127,7 +139,25 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _apps.value = AppCatalog.launchableApps(appCtx)
             _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            refreshBrokenShortcuts()
         }
+    }
+
+    /** Check every web app Ara holds (bar, folders, All apps) and note the ones whose shortcut is gone. */
+    fun refreshBrokenShortcuts() {
+        viewModelScope.launch {
+            val held = shortcutsOf(launcher.value) +
+                _shortcuts.value.map { it.packageName to it.shortcutId }
+            val broken = held.distinct().filter { (pkg, id) ->
+                AppCatalog.shortcutState(appCtx, pkg, id).broken
+            }.mapTo(mutableSetOf()) { (pkg, id) -> LauncherEntry.Launchable.shortcutKey(pkg, id) }
+            _brokenShortcuts.value = broken
+        }
+    }
+
+    /** Remember (or, with null, forget) the web address of the shortcut [key]. */
+    fun setShortcutUrl(key: String, url: String?) {
+        viewModelScope.launch { store.setShortcutUrl(key, url) }
     }
 
     /** Read Android's usage stats again (and whether Ara may), for the tray's order. */
@@ -279,11 +309,16 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun resetLauncher() = updateLauncher { LauncherConfig.DEFAULT }
 
     /** Remove a shortcut (a web app) for good: unpinned, off the bar, out of folders and out of All apps. */
-    fun forget(shortcut: PinnedShortcut) {
+    fun forget(shortcut: PinnedShortcut) = forgetShortcut(shortcut.packageName, shortcut.shortcutId)
+
+    /** [forget] by package and id: also for a bar entry whose shortcut is gone, and so in no list of pinned ones. */
+    fun forgetShortcut(packageName: String, shortcutId: String) {
         viewModelScope.launch {
-            editLauncher { it.withoutShortcut(shortcut.packageName, shortcut.shortcutId) }
-            AppCatalog.unpinShortcut(appCtx, shortcut.packageName, shortcut.shortcutId)
+            editLauncher { it.withoutShortcut(packageName, shortcutId) }
+            AppCatalog.unpinShortcut(appCtx, packageName, shortcutId)
+            store.setShortcutUrl(LauncherEntry.Launchable.shortcutKey(packageName, shortcutId), null)
             _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            refreshBrokenShortcuts()
         }
     }
 
@@ -417,3 +452,13 @@ fun PinnedShortcut.toEntry() = LauncherEntry.Shortcut(ShellViewModel.newId(), la
 /** A launcher entry for this app of the endpoint [endpointId]'s chambers, on the bar or in a folder. */
 fun ChamberApp.toEntry(endpointId: String, id: String = ShellViewModel.newId()) =
     LauncherEntry.ChamberApp(id, name, endpointId, chamber, this.id, AppsLogic.startPath(url))
+
+/** Every web app on the bar and in its folders, as (package, shortcut id). */
+internal fun shortcutsOf(config: LauncherConfig): List<Pair<String, String>> =
+    config.entries.flatMap { entry ->
+        when (entry) {
+            is LauncherEntry.Shortcut -> listOf(entry)
+            is LauncherEntry.Folder -> entry.apps.filterIsInstance<LauncherEntry.Shortcut>()
+            else -> emptyList()
+        }
+    }.map { it.packageName to it.shortcutId }

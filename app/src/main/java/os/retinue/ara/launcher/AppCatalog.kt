@@ -159,6 +159,63 @@ object AppCatalog {
         }
     }
 
+    /**
+     * Whether the shortcut [shortcutId] of [packageName] can still be started.
+     * Without the shortcut host permission (Ara not the default home app, a
+     * locked user) the answer is [ShortcutState.NoAccess], never "broken".
+     */
+    suspend fun shortcutState(context: Context, packageName: String, shortcutId: String): ShortcutState =
+        withContext(Dispatchers.IO) {
+            val apps = context.getSystemService(LauncherApps::class.java) ?: return@withContext ShortcutState.NoAccess
+            if (!apps.hasShortcutHostPermission()) return@withContext ShortcutState.NoAccess
+            val query = LauncherApps.ShortcutQuery()
+                .setPackage(packageName)
+                .setShortcutIds(listOf(shortcutId))
+                .setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST,
+                )
+            val info = try {
+                apps.getShortcuts(query, Process.myUserHandle())?.firstOrNull()
+            } catch (e: SecurityException) {
+                return@withContext ShortcutState.NoAccess
+            } catch (e: IllegalStateException) {
+                return@withContext ShortcutState.NoAccess
+            }
+            when {
+                info == null -> ShortcutState.Missing
+                !info.isEnabled -> ShortcutState.Disabled
+                else -> ShortcutState.Ok
+            }
+        }
+
+    /**
+     * What a launcher is shown of [info] that may carry its web address, for
+     * [ShortcutUrls.find]: the id, the locus id and the extras' strings. The
+     * intent itself, which holds the URL, Android strips before a launcher
+     * sees the shortcut. Logged once per pin, so what a browser puts there can
+     * be seen with `adb logcat -s AppCatalog`.
+     */
+    fun urlCandidates(info: ShortcutInfo): List<String?> {
+        val extras = info.extras
+        val extraStrings = extras?.keySet().orEmpty().sorted().mapNotNull { k ->
+            @Suppress("DEPRECATION")
+            when (val v = extras?.get(k)) {
+                is String -> v
+                is CharSequence -> v.toString()
+                else -> null
+            }
+        }
+        val candidates = listOf(info.id, info.locusId?.id) + extraStrings
+        Log.i(
+            TAG,
+            "pinned shortcut ${info.`package`}: id=${info.id} locus=${info.locusId?.id} " +
+                "extras=${extras?.keySet()?.sorted()} longLabel=${info.longLabel}",
+        )
+        return candidates
+    }
+
     /** The short label, else the long one, else the package name. */
     fun labelOf(info: ShortcutInfo): String {
         info.shortLabel?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }

@@ -1,5 +1,7 @@
 package os.retinue.ara.ui
 
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
@@ -288,18 +290,34 @@ fun AppIcon(packageName: String, activityName: String, size: androidx.compose.ui
     }
 }
 
-/** A pinned shortcut's icon, else its app's, else a generic one (looked up off the main thread). */
+/**
+ * A pinned shortcut's icon, else its app's, else a generic one (looked up off
+ * the main thread). One the browser removed carries a warning badge
+ * ([LocalBrokenShortcuts]), so it no longer passes for the browser itself.
+ */
 @Composable
 fun ShortcutIcon(packageName: String, shortcutId: String, size: Dp = 34.dp) {
     val context = LocalContext.current
     val bitmap: ImageBitmap? by produceState<ImageBitmap?>(null, packageName, shortcutId) {
         value = AppCatalog.shortcutIcon(context, packageName, shortcutId)
     }
-    val b = bitmap
-    if (b != null) {
-        Image(bitmap = b, contentDescription = null, modifier = Modifier.size(size))
-    } else {
-        Icon(Icons.Filled.Android, contentDescription = null, modifier = Modifier.size(size))
+    val broken = LauncherEntry.Launchable.shortcutKey(packageName, shortcutId) in LocalBrokenShortcuts.current
+    Box(Modifier.size(size)) {
+        val b = bitmap
+        val iconModifier = Modifier.size(size).then(if (broken) Modifier.alpha(0.45f) else Modifier)
+        if (b != null) {
+            Image(bitmap = b, contentDescription = null, modifier = iconModifier)
+        } else {
+            Icon(Icons.Filled.Android, contentDescription = null, modifier = iconModifier)
+        }
+        if (broken) {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = stringResource(R.string.broken_shortcut_badge),
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(size * 0.45f).align(Alignment.BottomEnd),
+            )
+        }
     }
 }
 

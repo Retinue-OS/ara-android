@@ -65,6 +65,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +120,7 @@ import os.retinue.ara.launcher.AppUsage
 import os.retinue.ara.launcher.LauncherCodec
 import os.retinue.ara.launcher.LauncherConfig
 import os.retinue.ara.launcher.LauncherEntry
+import os.retinue.ara.launcher.ShortcutRecovery
 import os.retinue.ara.launcher.PinnedShortcut
 import os.retinue.ara.launcher.TrayLogic
 import os.retinue.ara.launcher.launchKey
@@ -233,6 +235,9 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     /** A folder with apps in it that the user asked to remove: confirmed first. */
     private var confirmRemove by mutableStateOf<LauncherEntry.Folder?>(null)
+
+    /** A web app whose shortcut the browser removed: reinstall it, open it, or remove it ([BrokenShortcutDialog]). */
+    private var brokenShortcut by mutableStateOf<LauncherEntry.Shortcut?>(null)
     private var authPrompt by mutableStateOf<AuthPrompt?>(null)
 
     /** The launcher bar's editor, over the settings page (its Launcher bar card opens it). */
@@ -450,7 +455,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         }
 
         setContent {
-            AraTheme {
+            val brokenShortcuts by viewModel.brokenShortcuts.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalBrokenShortcuts provides brokenShortcuts) { AraTheme {
                 val launcher by viewModel.launcher.collectAsStateWithLifecycle()
                 val apps by viewModel.apps.collectAsStateWithLifecycle()
                 val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
@@ -578,6 +584,24 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                             onDismiss = { editing = null },
                         )
                     }
+                    brokenShortcut?.let { entry ->
+                        val urls by viewModel.shortcutUrls.collectAsStateWithLifecycle()
+                        BrokenShortcutDialog(
+                            entry = entry,
+                            url = urls[entry.key],
+                            onReinstall = { reinstallShortcut(entry, urls[entry.key]) },
+                            onOpen = { url ->
+                                brokenShortcut = null
+                                ShellIntents.openInBrowser(this@MainActivity, url)
+                            },
+                            onSaveUrl = { url -> viewModel.setShortcutUrl(entry.key, url) },
+                            onRemove = {
+                                brokenShortcut = null
+                                viewModel.forgetShortcut(entry.packageName, entry.shortcutId)
+                            },
+                            onDismiss = { brokenShortcut = null },
+                        )
+                    }
                     confirmRemove?.let { folder ->
                         FolderRemoveDialog(
                             folder = folder,
@@ -592,7 +616,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     // Last, so over the page and the app's own pages.
                     TypingStrip()
                 }
-            }
+            } }
         }
 
         handleIntent(intent, initial = true, restored = savedInstanceState != null)
@@ -1105,6 +1129,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         viewModel.refreshModels()
         // Back from an app, maybe one opened elsewhere: the tray's order (and usage access) may have changed.
         viewModel.refreshUsage()
+        // Back from the browser, maybe after it removed a web app's shortcut or one was reinstalled.
+        viewModel.refreshBrokenShortcuts()
         page.windowResumed(this)
         // Also here: the other window may have had it meanwhile (both up in a desktop mode).
         if (!parking) page.take(this)
@@ -1212,6 +1238,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 openFolderId = null
                 folderEditor = null
                 confirmRemove = null
+                brokenShortcut = null
             }
         }
     }
@@ -1474,6 +1501,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         openFolderId = null
         folderEditor = null
         confirmRemove = null
+        brokenShortcut = null
         showLauncherEditor = false
         if (settings.base != null) showSettings = false
     }
@@ -1481,7 +1509,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     private val backCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             val overlay = showSettings || showLauncherEditor || showDrawer || editing != null || authPrompt != null ||
-                openFolderId != null || folderEditor != null || confirmRemove != null || linkSwitch != null || tray.isOpen
+                openFolderId != null || folderEditor != null || confirmRemove != null || brokenShortcut != null ||
+                linkSwitch != null || tray.isOpen
             // The split-screen window is a plain app: at the root, Back leaves it.
             // Back stays on the shown endpoint's origin; from a page of another, it goes to the start page.
             val view = webView?.takeIf { showsPage }
@@ -1493,6 +1522,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     authPrompt != null -> authPrompt?.cancel()
                     linkSwitch != null -> linkSwitch = null
                     confirmRemove != null -> confirmRemove = null
+                    brokenShortcut != null -> brokenShortcut = null
                     editing != null -> editing = null
                     folderEditor != null -> folderEditor = null
                     showLauncherEditor -> showLauncherEditor = false
@@ -1621,6 +1651,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             openChamberApp(entry)
             return
         }
+        // A web app the browser removed: the way back, not a start that cannot work.
+        if (entry is LauncherEntry.Shortcut && entry.key in viewModel.brokenShortcuts.value) {
+            brokenShortcut = entry
+            return
+        }
         val key = entry.launchKey
         val prefersFullScreen = key != null && key in settings.fullScreenApps
         val target = ShellDecisions.launchTarget(isSplitWindow, settings.splitLaunch, alternate, prefersFullScreen)
@@ -1636,7 +1671,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         // An app or web app opened: it comes first in the tray from now on.
         if (entry is LauncherEntry.Launchable) viewModel.recordLaunch(entry)
         // Here or beside this window: ShellIntents asks this window (SplitAware).
-        when (val r = ShellIntents.launch(this, entry, router)) {
+        when (val r = ShellIntents.launch(this, entry, router, ::onShortcutGone)) {
             is Route.Load -> {
                 page.take(this)
                 webView?.loadUrl(r.url)
@@ -1657,7 +1692,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             // Never lose the tap: open it the usual way.
             Log.w(TAG, "split-screen window did not start", e)
             if (entry is LauncherEntry.Launchable) viewModel.recordLaunch(entry)
-            when (val r = ShellIntents.launch(this, entry, router)) {
+            when (val r = ShellIntents.launch(this, entry, router, ::onShortcutGone)) {
                 is Route.Load -> webView?.loadUrl(r.url)
                 is Route.Browser -> ShellIntents.openInBrowser(this, r.url)
                 else -> Unit
@@ -1690,6 +1725,30 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         } catch (e: Exception) {
             Log.w(TAG, "split-screen window could not be put among the recent apps", e)
         }
+    }
+
+    /** A web app's shortcut turned out gone when started: offer the way back, and mark it. */
+    private fun onShortcutGone(entry: LauncherEntry.Shortcut) {
+        brokenShortcut = entry
+        viewModel.refreshBrokenShortcuts()
+    }
+
+    /**
+     * Reinstall a web app the browser removed: open its address (stored, or
+     * the chamber app of that name) in the browser that made it, where the
+     * user installs it again; the new pin then takes this entry's place
+     * ([PinShortcutActivity]).
+     */
+    private fun reinstallShortcut(entry: LauncherEntry.Shortcut, stored: String?) {
+        brokenShortcut = null
+        val endpoint = settings.current
+        val chamberUrls = endpoint?.base?.let { base ->
+            viewModel.chamberApps.value.mapNotNull { app ->
+                AppsLogic.appUrl(base, app.chamber, app.app, app.path)?.let { app.label to it }
+            }.toMap()
+        }.orEmpty()
+        val url = ShortcutRecovery.reinstallUrl(entry.label, stored, chamberUrls)
+        ShellIntents.openForReinstall(this, entry.packageName, url)
     }
 
     /** Remove a bar entry; a folder with apps in it only after a confirmation. */

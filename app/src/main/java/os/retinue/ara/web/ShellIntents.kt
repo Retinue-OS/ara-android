@@ -111,13 +111,18 @@ object ShellIntents {
      * Start a launcher entry; WebPage and chamber-app entries (they load in
      * the WebView) and folders (they open over the bar) are the caller's.
      */
-    fun launch(context: Context, entry: LauncherEntry, router: UrlRouter): Route = when (entry) {
+    fun launch(
+        context: Context,
+        entry: LauncherEntry,
+        router: UrlRouter,
+        onShortcutGone: ((LauncherEntry.Shortcut) -> Unit)? = null,
+    ): Route = when (entry) {
         is LauncherEntry.App -> {
             launchApp(context, entry.packageName, entry.activityName)
             Route.Block
         }
         is LauncherEntry.Shortcut -> {
-            launchShortcut(context, entry.packageName, entry.shortcutId)
+            launchShortcut(context, entry.packageName, entry.shortcutId, onShortcutGone?.let { { it(entry) } })
             Route.Block
         }
         is LauncherEntry.Link -> {
@@ -149,10 +154,11 @@ object ShellIntents {
 
     /**
      * Start a pinned shortcut through LauncherApps (the home app's privilege). A
-     * shortcut that is gone (app uninstalled, shortcut removed or disabled) only
-     * gets a toast: the entry stays on the bar for the user to remove.
+     * shortcut that is gone (app uninstalled, shortcut removed or disabled) gets
+     * [onGone] when given (the shell offers to reinstall it), else a toast: the
+     * entry stays on the bar either way.
      */
-    fun launchShortcut(context: Context, packageName: String, shortcutId: String): Boolean {
+    fun launchShortcut(context: Context, packageName: String, shortcutId: String, onGone: (() -> Unit)? = null): Boolean {
         val apps = context.getSystemService(LauncherApps::class.java)
         if (apps != null && context is Activity && adjacent(context) &&
             startShortcutAdjacent(context, apps, packageName, shortcutId)
@@ -180,8 +186,30 @@ object ShellIntents {
                 R.string.shortcut_unavailable
             }
         }
-        Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+        if (failure == R.string.shortcut_unavailable && onGone != null) {
+            onGone()
+        } else {
+            Toast.makeText(context, failure, Toast.LENGTH_SHORT).show()
+        }
         return false
+    }
+
+    /**
+     * Open [url] in the browser [packageName] (the one that made a web app),
+     * there to install it again; without a URL, that browser's start page. Any
+     * browser when that one cannot take it.
+     */
+    fun openForReinstall(context: Context, packageName: String, url: String?): Boolean {
+        val intent = if (url != null) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(packageName)
+        } else {
+            context.packageManager.getLaunchIntentForPackage(packageName)
+        }
+        if (intent != null && start(context, intent, toastOnFailure = false)) return true
+        return if (url != null) openInBrowser(context, url) else {
+            toast(context)
+            false
+        }
     }
 
     /**

@@ -99,6 +99,18 @@
     <string name="pin_shortcut_added_bar">%1$s added to All apps and the launcher bar</string>
     <string name="pin_shortcut_added_folder">%1$s added to All apps and %2$s</string>
     <string name="pin_shortcut_failed">The shortcut could not be added.</string>
+    <string name="pin_shortcut_restored">%1$s is back in its place</string>
+    <!-- A web app whose shortcut the browser removed or disabled. -->
+    <string name="broken_shortcut_title">%1$s no longer opens</string>
+    <string name="broken_shortcut_body">The browser that installed this web app has removed it. Reinstall opens the site in that browser: install it there again and it returns to this spot.</string>
+    <string name="broken_shortcut_reinstall">Reinstall</string>
+    <string name="broken_shortcut_open">Open in browser</string>
+    <string name="broken_shortcut_remove">Remove</string>
+    <string name="broken_shortcut_url_add">Add web address</string>
+    <string name="broken_shortcut_url_edit">Change web address</string>
+    <string name="broken_shortcut_url_label">Web address</string>
+    <string name="broken_shortcut_url_save">Save address</string>
+    <string name="broken_shortcut_badge">Needs reinstalling</string>
     <string name="shortcut_unavailable">This shortcut is no longer available</string>
     <string name="shortcut_not_home">Shortcuts open only while Ara is the default home app.</string>
     <string name="shortcut_locked">Unlock the phone to open this shortcut.</string>

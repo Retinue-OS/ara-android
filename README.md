@@ -633,6 +633,21 @@ out of a folder keeps it in All apps; long-press it there and choose "Remove
 from phone" to unpin it, which also takes it off the bar and out of every
 folder. Web apps Chrome installs as WebAPKs are ordinary apps in All apps.
 
+A browser may remove or disable a web app's shortcut on its own (an update, its
+data cleared); Edge does, and only Chrome's WebAPKs are spared, being real
+apps. Ara then marks the web app with a warning badge, on the bar, in folders
+and in All apps, and a tap offers **Reinstall** instead of failing: it opens the
+web app's address in the browser that made it, and installing it there again
+puts the new shortcut in the old one's place (same name, same browser), unpins
+the dead one and keeps the address. Android never shows a launcher a
+shortcut's intent, so Ara never sees the address directly: it keeps whatever
+web address the browser puts in the shortcut's id or extras when it is pinned
+(logged as `AppCatalog: pinned shortcut …`, `adb logcat -s AppCatalog`), uses
+a chamber app of the same name, or lets the user add one in that dialog; it
+never asks for it at installation. Without an address, Reinstall opens the
+browser on its start page. A shortcut Ara cannot read because it is not the
+default home app at that moment is never marked: that passes once it is again.
+
 Uninstalled apps leave the bar by themselves, also from inside folders (a
 folder stays, even when that empties it), and an uninstalled browser takes the
 web apps it installed along. Android tells Ara when an app is uninstalled with
