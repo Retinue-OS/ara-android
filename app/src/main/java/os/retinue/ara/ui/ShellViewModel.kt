@@ -1,5 +1,9 @@
 package os.retinue.ara.ui
 
+import kotlinx.coroutines.flow.map
+import java.text.Collator
+import os.retinue.ara.launcher.WebAppRecords
+import os.retinue.ara.launcher.WebAppRecord
 import android.app.Application
 import android.net.Uri
 import android.widget.Toast
@@ -57,12 +61,36 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
-    private val _shortcuts = MutableStateFlow<List<PinnedShortcut>>(emptyList())
-    val shortcuts: StateFlow<List<PinnedShortcut>> = _shortcuts.asStateFlow()
+    /** Whether Ara may read pinned shortcuts now (it is the default home app, the user unlocked). */
+    private val _hostAccess = MutableStateFlow(false)
 
-    /** The web addresses known for pinned shortcuts, by key (see [AraStore.shortcutUrls]). */
+    /** The shortcuts Android reports pinned to Ara (empty while Ara is not the home app). */
+    private val _pinned = MutableStateFlow<List<PinnedShortcut>>(emptyList())
+
+    /** Ara's own record of the web apps pinned to it (see [WebAppRecord]). */
+    val webApps: StateFlow<List<WebAppRecord>> =
+        store.webApps.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * The web apps All apps and the tray list: those Android reports pinned,
+     * and the recorded ones it no longer reports because the browser removed
+     * them, so they stay listed (badged) and can be reinstalled. Only while
+     * Ara can read pinned shortcuts at all: otherwise every recorded one
+     * would look removed.
+     */
+    val shortcuts: StateFlow<List<PinnedShortcut>> =
+        combine(_pinned, webApps, _hostAccess) { pinned, records, access ->
+            if (!access) return@combine pinned
+            val collator = Collator.getInstance()
+            WebAppRecords.listed(pinned.map { WebAppRecord(it.label, it.packageName, it.shortcutId) }, records)
+                .map { PinnedShortcut(it.label, it.packageName, it.shortcutId) }
+                .sortedWith { a, b -> collator.compare(a.label, b.label) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The web addresses known for web apps, by shortcut key. */
     val shortcutUrls: StateFlow<Map<String, String>> =
-        store.shortcutUrls.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+        webApps.map { records -> records.mapNotNull { r -> r.url?.let { r.key to it } }.toMap() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     /**
      * The shortcut keys on the bar, in folders or in All apps whose shortcut
@@ -97,7 +125,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal val trayItems: StateFlow<List<DrawerItem>> =
         combine(
-            combine(_apps, _shortcuts, chamberApps, ::Triple),
+            combine(_apps, shortcuts, chamberApps, ::Triple),
             launcher,
             store.launches,
             _usage,
@@ -138,8 +166,26 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshApps() {
         viewModelScope.launch {
             _apps.value = AppCatalog.launchableApps(appCtx)
-            _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            readPinned()
             refreshBrokenShortcuts()
+        }
+    }
+
+    /**
+     * Read Android's pinned shortcuts, and record any not yet recorded (pinned
+     * before Ara kept records, or by an older build), so they too stay
+     * listed if the browser removes them later.
+     */
+    private suspend fun readPinned() {
+        _hostAccess.value = AppCatalog.hasShortcutAccess(appCtx)
+        val pinned = AppCatalog.pinnedShortcuts(appCtx)
+        _pinned.value = pinned
+        if (pinned.isEmpty()) return
+        store.updateWebApps { records ->
+            pinned.fold(records) { acc, p ->
+                if (acc.any { it.key == LauncherEntry.Launchable.shortcutKey(p.packageName, p.shortcutId) }) acc
+                else WebAppRecords.with(acc, WebAppRecord(p.label, p.packageName, p.shortcutId))
+            }
         }
     }
 
@@ -147,7 +193,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshBrokenShortcuts() {
         viewModelScope.launch {
             val held = shortcutsOf(launcher.value) +
-                _shortcuts.value.map { it.packageName to it.shortcutId }
+                _pinned.value.map { it.packageName to it.shortcutId } +
+                webApps.value.map { it.packageName to it.shortcutId }
             val broken = held.distinct().filter { (pkg, id) ->
                 AppCatalog.shortcutState(appCtx, pkg, id).broken
             }.mapTo(mutableSetOf()) { (pkg, id) -> LauncherEntry.Launchable.shortcutKey(pkg, id) }
@@ -155,9 +202,18 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Remember (or, with null, forget) the web address of the shortcut [key]. */
-    fun setShortcutUrl(key: String, url: String?) {
-        viewModelScope.launch { store.setShortcutUrl(key, url) }
+    /**
+     * Remember (or, with null, forget) the web address of [entry]'s web app;
+     * one not yet recorded (a bar entry from before Ara kept records) is
+     * recorded with it.
+     */
+    fun setShortcutUrl(entry: LauncherEntry.Shortcut, url: String?) {
+        viewModelScope.launch {
+            store.updateWebApps { records ->
+                if (records.any { it.key == entry.key }) WebAppRecords.withUrl(records, entry.key, url)
+                else WebAppRecords.with(records, WebAppRecord(entry.label, entry.packageName, entry.shortcutId, url))
+            }
+        }
     }
 
     /** Read Android's usage stats again (and whether Ara may), for the tray's order. */
@@ -316,8 +372,8 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             editLauncher { it.withoutShortcut(packageName, shortcutId) }
             AppCatalog.unpinShortcut(appCtx, packageName, shortcutId)
-            store.setShortcutUrl(LauncherEntry.Launchable.shortcutKey(packageName, shortcutId), null)
-            _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            store.updateWebApps { WebAppRecords.without(it, LauncherEntry.Launchable.shortcutKey(packageName, shortcutId)) }
+            readPinned()
             refreshBrokenShortcuts()
         }
     }

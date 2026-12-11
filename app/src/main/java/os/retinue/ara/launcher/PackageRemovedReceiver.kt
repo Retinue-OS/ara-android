@@ -30,6 +30,7 @@ class PackageRemovedReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 store.updateLauncher { it.withoutPackages(setOf(packageName)) }
+                store.updateWebApps { WebAppRecords.withoutPackages(it, setOf(packageName)) }
             } catch (e: Exception) {
                 // The tiles stay; tapping one says that no app can open it.
                 Log.w(TAG, "could not take $packageName off the bar", e)

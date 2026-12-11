@@ -10,8 +10,9 @@ import os.retinue.ara.launcher.LauncherConfig
 import os.retinue.ara.launcher.LauncherEntry
 import os.retinue.ara.launcher.ShortcutRecovery
 import os.retinue.ara.launcher.ShortcutState
-import os.retinue.ara.launcher.ShortcutUrlStore
 import os.retinue.ara.launcher.ShortcutUrls
+import os.retinue.ara.launcher.WebAppRecord
+import os.retinue.ara.launcher.WebAppRecords
 
 class ShortcutRecoveryTest {
 
@@ -32,18 +33,30 @@ class ShortcutRecoveryTest {
         assertTrue(!ShortcutState.NoAccess.broken)
     }
 
+    private fun rec(s: LauncherEntry.Shortcut, url: String? = null) = WebAppRecord(s.label, s.packageName, s.shortcutId, url)
+
     @Test
     fun candidatesAreTheSameBrowserAndNameOnly() {
-        val found = ShortcutRecovery.candidates(bar, edge, "  notes ")
+        val found = ShortcutRecovery.candidates(bar, emptyList(), edge, "  notes ")
         // The bar's entry and the folder's are the same shortcut: one candidate.
-        assertEquals(listOf(notes), found)
-        assertTrue(ShortcutRecovery.candidates(bar, edge, "Calendar").isEmpty())
-        assertTrue(ShortcutRecovery.candidates(bar, edge, " ").isEmpty())
+        assertEquals(listOf(rec(notes)), found)
+        assertTrue(ShortcutRecovery.candidates(bar, emptyList(), edge, "Calendar").isEmpty())
+        assertTrue(ShortcutRecovery.candidates(bar, emptyList(), edge, " ").isEmpty())
+    }
+
+    @Test
+    fun aWebAppOnlyInAllAppsIsACandidateToo() {
+        val calendar = WebAppRecord("Calendar", edge, "old-cal", "https://cal.example.org/")
+        assertEquals(listOf(calendar), ShortcutRecovery.candidates(bar, listOf(calendar), edge, "calendar"))
+        // On the bar and recorded: still one.
+        assertEquals(1, ShortcutRecovery.candidates(bar, listOf(rec(notes, "https://n.example/")), edge, "Notes").size)
+        // Replacing one that is on no bar changes no bar.
+        assertEquals(bar.entries, ShortcutRecovery.replaceShortcut(bar, calendar, "new-cal").entries)
     }
 
     @Test
     fun aReinstalledWebAppKeepsItsSpots() {
-        val after = ShortcutRecovery.replaceShortcut(bar, notes, "new-notes")
+        val after = ShortcutRecovery.replaceShortcut(bar, rec(notes), "new-notes")
         assertEquals(bar.entries.map { it.id }, after.entries.map { it.id })
         val onBar = after.entries.first { it.id == "s1" } as LauncherEntry.Shortcut
         assertEquals("new-notes", onBar.shortcutId)
@@ -58,14 +71,14 @@ class ShortcutRecoveryTest {
     fun aReinstalledWebAppAlreadyPlacedDropsTheOldEntry() {
         val again = LauncherEntry.Shortcut("s5", "Notes", edge, "new-notes")
         val withBoth = bar.add(again).updateFolder("f1") { it.add(again.copy(id = "s6")) }
-        val after = ShortcutRecovery.replaceShortcut(withBoth, notes, "new-notes")
+        val after = ShortcutRecovery.replaceShortcut(withBoth, rec(notes), "new-notes")
         assertTrue(after.entries.none { it.id == "s1" })
         assertEquals(listOf("s2", "s6"), after.folder("f1")!!.apps.map { it.id })
     }
 
     @Test
     fun theSameShortcutChangesNothing() {
-        assertSame(bar, ShortcutRecovery.replaceShortcut(bar, notes, "old-notes"))
+        assertSame(bar, ShortcutRecovery.replaceShortcut(bar, rec(notes), "old-notes"))
     }
 
     @Test
@@ -100,21 +113,39 @@ class ShortcutRecoveryTest {
     }
 
     @Test
-    fun urlStoreRoundTripsAndDropsWhatIsNoWebAddress() {
-        val stored = ShortcutUrlStore.with(emptyMap(), notes.key, "https://notes.example.org/")
-        val raw = ShortcutUrlStore.encode(stored + ("shortcut:x/y" to "javascript:alert(1)"))
-        assertEquals(stored, ShortcutUrlStore.decode(raw))
-        assertEquals(emptyMap(), ShortcutUrlStore.with(stored, notes.key, null))
-        assertEquals(emptyMap(), ShortcutUrlStore.decode("not json"))
-        assertEquals(emptyMap(), ShortcutUrlStore.decode(null))
+    fun recordsRoundTripAndDropWhatIsNoWebAddress() {
+        val records = WebAppRecords.with(emptyList(), rec(notes, "https://notes.example.org/"))
+        val withBad = records + WebAppRecord("X", edge, "x", "javascript:alert(1)")
+        assertEquals(records + WebAppRecord("X", edge, "x", null), WebAppRecords.decode(WebAppRecords.encode(withBad)))
+        assertEquals(emptyList(), WebAppRecords.decode("not json"))
+        assertEquals(emptyList(), WebAppRecords.decode(null))
     }
 
     @Test
-    fun urlStoreKeepsTheNewest() {
-        var urls = emptyMap<String, String>()
-        for (i in 0..ShortcutUrlStore.MAX) urls = ShortcutUrlStore.with(urls, "k$i", "https://e$i.example/")
-        assertEquals(ShortcutUrlStore.MAX, urls.size)
-        assertTrue("k0" !in urls)
-        assertTrue("k${ShortcutUrlStore.MAX}" in urls)
+    fun aRecordKeepsItsAddressUnlessGivenOne() {
+        val records = WebAppRecords.with(emptyList(), rec(notes, "https://a.example/"))
+        // Re-recorded without an address (Android's list read again): the address stays.
+        assertEquals("https://a.example/", WebAppRecords.with(records, rec(notes)).single().url)
+        assertEquals("https://b.example/", WebAppRecords.with(records, rec(notes, "https://b.example/")).single().url)
+        assertNull(WebAppRecords.withUrl(records, notes.key, null).single().url)
+        assertEquals(emptyList(), WebAppRecords.without(records, notes.key))
+        assertEquals(emptyList(), WebAppRecords.withoutPackages(records, setOf(edge)))
+    }
+
+    @Test
+    fun allAppsKeepsWebAppsTheBrowserRemoved() {
+        val pinned = listOf(rec(mail))
+        val records = listOf(rec(notes, "https://n.example/"), WebAppRecord("Mail (old name)", edge, "mail-1"))
+        // Mail is pinned (Android's label wins); Notes is gone from Android's list but stays listed.
+        assertEquals(listOf(rec(mail), rec(notes, "https://n.example/")), WebAppRecords.listed(pinned, records))
+    }
+
+    @Test
+    fun recordsKeepTheNewest() {
+        var records = emptyList<WebAppRecord>()
+        for (i in 0..WebAppRecords.MAX) records = WebAppRecords.with(records, WebAppRecord("W$i", edge, "id$i"))
+        assertEquals(WebAppRecords.MAX, records.size)
+        assertTrue(records.none { it.shortcutId == "id0" })
+        assertTrue(records.any { it.shortcutId == "id${WebAppRecords.MAX}" })
     }
 }

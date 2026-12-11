@@ -594,7 +594,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                                 brokenShortcut = null
                                 ShellIntents.openInBrowser(this@MainActivity, url)
                             },
-                            onSaveUrl = { url -> viewModel.setShortcutUrl(entry.key, url) },
+                            onSaveUrl = { url -> viewModel.setShortcutUrl(entry, url) },
                             onRemove = {
                                 brokenShortcut = null
                                 viewModel.forgetShortcut(entry.packageName, entry.shortcutId)

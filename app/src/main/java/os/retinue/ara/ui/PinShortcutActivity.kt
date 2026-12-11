@@ -52,6 +52,8 @@ import os.retinue.ara.launcher.AppCatalog
 import os.retinue.ara.launcher.LauncherEntry
 import os.retinue.ara.launcher.ShortcutRecovery
 import os.retinue.ara.launcher.ShortcutUrls
+import os.retinue.ara.launcher.WebAppRecord
+import os.retinue.ara.launcher.WebAppRecords
 
 /**
  * The home app's half of `ShortcutManager.requestPinShortcut()`: Android starts
@@ -131,15 +133,19 @@ class PinShortcutActivity : ComponentActivity() {
                 val store = AraStore(applicationContext)
                 // The web address, where the browser put one in what a launcher sees; nothing is asked.
                 val found = ShortcutUrls.find(AppCatalog.urlCandidates(info))
-                // A web app the browser had removed, installed again: it takes the old entry's spot.
-                val old = replaceableEntry(store, info.`package`, label)
-                val url = found ?: old?.let { store.shortcutUrls.first()[it.key] }
-                if (url != null) store.setShortcutUrl(entry.key, url)
+                // A web app the browser had removed, installed again: it takes the old one's place,
+                // on the bar, in folders, or (only recorded) in All apps.
+                val old = replaceableWebApp(store, info.`package`, label)
+                val url = found ?: old?.url
+                // Ara's own record, so the web app stays listed should the browser remove it later.
+                store.updateWebApps { records ->
+                    val kept = if (old != null) WebAppRecords.without(records, old.key) else records
+                    WebAppRecords.with(kept, WebAppRecord(label, info.`package`, info.id, url))
+                }
                 if (old != null) {
                     store.updateLauncher { ShortcutRecovery.replaceShortcut(it, old, info.id) }
-                    // The dead one goes for good: off Android's pinned list (so out of All apps) and its address with it.
+                    // The dead one goes for good: off Android's pinned list, so out of All apps.
                     AppCatalog.unpinShortcut(applicationContext, old.packageName, old.shortcutId)
-                    store.setShortcutUrl(old.key, null)
                     replaced = true
                 } else {
                     when (placement) {
@@ -167,10 +173,15 @@ class PinShortcutActivity : ComponentActivity() {
         }
     }
 
-    /** The broken bar or folder entry of [packageName] named [label] that this pin replaces, if any. */
-    private suspend fun replaceableEntry(store: AraStore, packageName: String, label: String): LauncherEntry.Shortcut? {
-        val config = store.launcher.first()
-        val candidates = ShortcutRecovery.candidates(config, packageName, label)
+    /**
+     * The broken web app of [packageName] named [label] (on the bar, in a
+     * folder or only recorded) that this pin replaces, if any, with its
+     * recorded address.
+     */
+    private suspend fun replaceableWebApp(store: AraStore, packageName: String, label: String): WebAppRecord? {
+        val records = store.webApps.first()
+        val candidates = ShortcutRecovery.candidates(store.launcher.first(), records, packageName, label)
+            .map { c -> records.firstOrNull { it.key == c.key } ?: c }
         for (c in candidates) {
             if (AppCatalog.shortcutState(applicationContext, c.packageName, c.shortcutId).broken) return c
         }

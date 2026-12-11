@@ -1,10 +1,9 @@
 package os.retinue.ara.launcher
 
 import java.net.URI
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.JsonArray
 
 /**
  * Whether a pinned shortcut can still be started, as far as the launcher can
@@ -79,36 +78,83 @@ object ShortcutUrls {
 }
 
 /**
- * The web addresses of pinned shortcuts, by [LauncherEntry.Launchable.key]:
- * kept apart from the bar, since a web app only in All apps has no entry.
- * Stored as a JSON object of key → URL.
+ * Ara's own record of a web app pinned to it: what it is called, which
+ * browser made it, its shortcut and, when known, its web address. Kept apart
+ * from the bar (a web app only in All apps has no entry there) and apart from
+ * Android's list of pinned shortcuts, from which a shortcut the browser
+ * removed simply disappears: the record is what keeps such a web app listed,
+ * badged and reinstallable.
  */
-object ShortcutUrlStore {
+@Serializable
+data class WebAppRecord(
+    val label: String,
+    val packageName: String,
+    val shortcutId: String,
+    val url: String? = null,
+) {
+    val key: String get() = LauncherEntry.Launchable.shortcutKey(packageName, shortcutId)
+}
+
+/** The stored form of the [WebAppRecord]s: a JSON array, read forgivingly. */
+object WebAppRecords {
 
     /** How many are kept; far more web apps than anyone pins. */
     const val MAX = 500
 
-    fun encode(urls: Map<String, String>): String =
-        JsonObject(urls.mapValues { JsonPrimitive(it.value) }).toString()
+    private val json = Json { ignoreUnknownKeys = true }
 
-    /** The stored form read back; anything unreadable, or not a web address, is dropped. */
-    fun decode(raw: String?): Map<String, String> {
-        if (raw.isNullOrBlank()) return emptyMap()
-        val obj = try {
-            Json.parseToJsonElement(raw) as? JsonObject
+    fun encode(records: List<WebAppRecord>): String =
+        JsonArray(records.map { json.encodeToJsonElement(WebAppRecord.serializer(), it) }).toString()
+
+    /** Read back; an unreadable record is dropped, an address that is no web address cleared. */
+    fun decode(raw: String?): List<WebAppRecord> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val array = try {
+            json.parseToJsonElement(raw) as? JsonArray
         } catch (_: IllegalArgumentException) {
             null
-        } ?: return emptyMap()
-        return obj.mapNotNull { (k, v) ->
-            (v as? JsonPrimitive)?.contentOrNull?.let { ShortcutUrls.normalize(it) }?.let { k to it }
-        }.toMap()
+        } ?: return emptyList()
+        return array.mapNotNull { element ->
+            runCatching { json.decodeFromJsonElement(WebAppRecord.serializer(), element) }.getOrNull()
+                ?.let { it.copy(url = it.url?.let(ShortcutUrls::normalize)) }
+        }.distinctBy { it.key }
     }
 
-    /** [urls] with [key] set to [url] (null or blank removes it), trimmed to [MAX]. */
-    fun with(urls: Map<String, String>, key: String, url: String?): Map<String, String> {
-        val updated = if (url.isNullOrBlank()) urls - key else (urls - key) + (key to url)
-        // A LinkedHashMap keeps insertion order: the oldest go first.
-        return if (updated.size <= MAX) updated else updated.entries.drop(updated.size - MAX).associate { it.key to it.value }
+    /**
+     * [records] with [record] in it: a new one appended, a known one (by key)
+     * updated in place. An address it lacks keeps the stored one. Trimmed to
+     * the [MAX] newest.
+     */
+    fun with(records: List<WebAppRecord>, record: WebAppRecord): List<WebAppRecord> {
+        val i = records.indexOfFirst { it.key == record.key }
+        val updated = if (i < 0) {
+            records + record
+        } else {
+            val merged = record.copy(url = record.url ?: records[i].url)
+            if (merged == records[i]) return records
+            records.toMutableList().also { it[i] = merged }
+        }
+        return if (updated.size <= MAX) updated else updated.drop(updated.size - MAX)
+    }
+
+    /** [records] with the address of [key] set to [url] (null clears it); an unknown key changes nothing. */
+    fun withUrl(records: List<WebAppRecord>, key: String, url: String?): List<WebAppRecord> =
+        records.map { if (it.key == key) it.copy(url = url) else it }
+
+    fun without(records: List<WebAppRecord>, key: String): List<WebAppRecord> = records.filterNot { it.key == key }
+
+    /** [records] without those of [packageNames] (an uninstalled browser takes its web apps along). */
+    fun withoutPackages(records: List<WebAppRecord>, packageNames: Set<String>): List<WebAppRecord> =
+        records.filterNot { it.packageName in packageNames }
+
+    /**
+     * The web apps All apps lists: those Android reports pinned ([pinned], as
+     * (label, package, id)), and the recorded ones it no longer reports, which
+     * the browser removed. Each once, Android's label first.
+     */
+    fun listed(pinned: List<WebAppRecord>, records: List<WebAppRecord>): List<WebAppRecord> {
+        val keys = pinned.mapTo(mutableSetOf()) { it.key }
+        return pinned + records.filterNot { it.key in keys }
     }
 }
 
@@ -120,19 +166,26 @@ object ShortcutRecovery {
         a.trim().isNotEmpty() && a.trim().equals(b.trim(), ignoreCase = true)
 
     /**
-     * The web-app entries (on the bar and in folders) a new pin of
-     * [packageName] labelled [label] may replace: same browser, same name. The
-     * caller keeps only one whose shortcut is gone.
+     * The web apps a new pin of [packageName] labelled [label] may replace:
+     * same browser, same name, on the bar, in folders or only recorded (All
+     * apps). The caller keeps only one whose shortcut is gone.
      */
-    fun candidates(config: LauncherConfig, packageName: String, label: String): List<LauncherEntry.Shortcut> =
-        shortcuts(config).filter { it.packageName == packageName && sameLabel(it.label, label) }.distinctBy { it.key }
+    fun candidates(
+        config: LauncherConfig,
+        records: List<WebAppRecord>,
+        packageName: String,
+        label: String,
+    ): List<WebAppRecord> =
+        (shortcuts(config).map { WebAppRecord(it.label, it.packageName, it.shortcutId) } + records)
+            .filter { it.packageName == packageName && sameLabel(it.label, label) }
+            .distinctBy { it.key }
 
     /**
      * [config] with every entry for [old]'s shortcut (on the bar and in
      * folders) now starting [shortcutId] instead, in place: same id, label and
      * spot. Where the new shortcut is already there too, the old entry goes.
      */
-    fun replaceShortcut(config: LauncherConfig, old: LauncherEntry.Shortcut, shortcutId: String): LauncherConfig {
+    fun replaceShortcut(config: LauncherConfig, old: WebAppRecord, shortcutId: String): LauncherConfig {
         val oldKey = old.key
         val newKey = LauncherEntry.Launchable.shortcutKey(old.packageName, shortcutId)
         if (oldKey == newKey) return config

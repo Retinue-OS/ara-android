@@ -159,6 +159,13 @@ object AppCatalog {
         }
     }
 
+    /** Whether Ara may read pinned shortcuts now: the default home app, the user unlocked. */
+    fun hasShortcutAccess(context: Context): Boolean = try {
+        context.getSystemService(LauncherApps::class.java)?.hasShortcutHostPermission() == true
+    } catch (e: IllegalStateException) {
+        false
+    }
+
     /**
      * Whether the shortcut [shortcutId] of [packageName] can still be started.
      * Without the shortcut host permission (Ara not the default home app, a

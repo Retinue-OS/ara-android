@@ -21,7 +21,8 @@ import os.retinue.ara.health.SyncResult
 import os.retinue.ara.launcher.AppRecency
 import os.retinue.ara.launcher.LauncherCodec
 import os.retinue.ara.launcher.LauncherConfig
-import os.retinue.ara.launcher.ShortcutUrlStore
+import os.retinue.ara.launcher.WebAppRecord
+import os.retinue.ara.launcher.WebAppRecords
 import os.retinue.ara.update.UpdateChannel
 
 // The same store file the voice client used, so the base URL and the
@@ -197,14 +198,14 @@ class AraStore(context: Context) {
         return before to after
     }
 
-    /** The web addresses of pinned shortcuts, by key (see [ShortcutUrlStore]). */
-    val shortcutUrls: Flow<Map<String, String>> = store.data.map { p -> ShortcutUrlStore.decode(p[K.shortcutUrls]) }
+    /** Ara's record of every web app pinned to it (see [WebAppRecord]). */
+    val webApps: Flow<List<WebAppRecord>> = store.data.map { p -> WebAppRecords.decode(p[K.webApps]) }
 
-    /** Remember [url] as the web address of the shortcut [key]; null forgets it. */
-    suspend fun setShortcutUrl(key: String, url: String?) = edit {
-        val before = ShortcutUrlStore.decode(it[K.shortcutUrls])
-        val after = ShortcutUrlStore.with(before, key, url)
-        if (after != before) it[K.shortcutUrls] = ShortcutUrlStore.encode(after)
+    /** Apply [change] to the web-app records atomically. */
+    suspend fun updateWebApps(change: (List<WebAppRecord>) -> List<WebAppRecord>) = edit {
+        val before = WebAppRecords.decode(it[K.webApps])
+        val after = change(before)
+        if (after != before) it[K.webApps] = WebAppRecords.encode(after)
     }
 
     /** Ara launched [key] (an app or web app) at [at]. */
@@ -282,7 +283,7 @@ class AraStore(context: Context) {
         val wakeModel = stringPreferencesKey("wake_model")
         val launcher = stringPreferencesKey("launcher_json")
         val launches = stringPreferencesKey("app_launches_json")
-        val shortcutUrls = stringPreferencesKey("shortcut_urls_json")
+        val webApps = stringPreferencesKey("web_apps_json")
         val autoUpdate = booleanPreferencesKey("auto_update")
         val updateChannel = stringPreferencesKey("update_channel")
         val updateCheckedAt = longPreferencesKey("update_checked_at")

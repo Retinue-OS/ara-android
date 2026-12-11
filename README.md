@@ -635,11 +635,15 @@ folder. Web apps Chrome installs as WebAPKs are ordinary apps in All apps.
 
 A browser may remove or disable a web app's shortcut on its own (an update, its
 data cleared); Edge does, and only Chrome's WebAPKs are spared, being real
-apps. Ara then marks the web app with a warning badge, on the bar, in folders
-and in All apps, and a tap offers **Reinstall** instead of failing: it opens the
-web app's address in the browser that made it, and installing it there again
-puts the new shortcut in the old one's place (same name, same browser), unpins
-the dead one and keeps the address. Android never shows a launcher a
+apps. Ara keeps its own record of every web app pinned to it (name, browser,
+shortcut, address), because Android's list of pinned shortcuts simply drops a
+removed one; so a removed web app stays listed in All apps, and is marked with
+a warning badge there, on the bar and in folders. A tap offers **Reinstall**
+instead of failing: it opens the web app's address in the browser that made
+it, and installing it there again puts the new shortcut in the old one's place
+(same name, same browser: on the bar, in its folders, or in All apps), unpins
+the dead one and keeps the address. Web apps pinned before this build are
+recorded the next time Ara reads its pinned shortcuts. Android never shows a launcher a
 shortcut's intent, so Ara never sees the address directly: it keeps whatever
 web address the browser puts in the shortcut's id or extras when it is pinned
 (logged as `AppCatalog: pinned shortcut …`, `adb logcat -s AppCatalog`), uses
