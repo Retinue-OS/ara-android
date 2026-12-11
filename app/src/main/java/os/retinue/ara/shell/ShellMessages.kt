@@ -64,6 +64,13 @@ sealed class WebMessage {
     /** `healthSync()`: a deliberate Health Connect sync, now. */
     data object HealthSync : WebMessage()
 
+    /**
+     * `healthSyncForMessage(opts)` (RetinueShell/8): the owner sent a message;
+     * sync now, without any UI or permission request. [id] (1–64 of
+     * `A–Z a–z 0–9 . _ : -`) comes back in the `health-sync` events.
+     */
+    data class HealthSyncForMessage(val id: String) : WebMessage()
+
     /** `setHealthSyncInterval(minutes)`: automatic syncs at most this often (≥ 1). */
     data class HealthSyncInterval(val minutes: Int) : WebMessage()
 
@@ -163,6 +170,7 @@ object ShellMessages {
             "tts.cancel", "tts.pause" -> WebMessage.StopSpeaking
             "tts.voices" -> WebMessage.Voices
             "health.sync" -> WebMessage.HealthSync
+            "health.syncForMessage" -> WebMessage.HealthSyncForMessage(KeyboardLogic.cleanId(obj.str("id")) ?: return null)
             "health.interval" -> {
                 val minutes = obj.long("minutes")?.takeIf { it in 1..Int.MAX_VALUE } ?: return null
                 WebMessage.HealthSyncInterval(minutes.toInt())

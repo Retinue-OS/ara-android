@@ -19,6 +19,7 @@ import os.retinue.ara.health.HealthSyncLogic
 import os.retinue.ara.health.HealthSyncState
 import os.retinue.ara.health.HealthSyncStatus
 import os.retinue.ara.health.HealthTrigger
+import os.retinue.ara.health.MessageSyncs
 import os.retinue.ara.health.PendingAction
 import os.retinue.ara.health.ProbeResult
 import os.retinue.ara.health.PermissionState
@@ -361,5 +362,70 @@ class HealthSyncLogicTest {
         assertEquals(emptyMap(), HealthSyncLogic.legacyTokens("t", null, "https://a.example"))
         // A token of the builds before origins were recorded: no server to give it to.
         assertEquals(emptyMap(), HealthSyncLogic.legacyTokens("t", "Steps", null))
+    }
+
+    @Test
+    fun messageSyncsRunWhateverTheIntervalSays() {
+        assertEquals("message", HealthTrigger.Message.key)
+        // Not deliberate (it never asks for permissions), but on demand.
+        assertFalse(HealthTrigger.Message.deliberate)
+        assertTrue(HealthTrigger.Message.onDemand)
+        assertTrue(HealthTrigger.Manual.onDemand)
+        assertFalse(HealthTrigger.Resume.onDemand)
+        assertEquals(SyncDecision.Run, decide(HealthTrigger.Message, lastAttemptAt = t0 - minute))
+        assertEquals(SyncDecision.Run, decide(HealthTrigger.Message, auto = false))
+        // No collapsing: a repeat right after a deliberate one runs (the runtime queues it behind a running one).
+        assertEquals(SyncDecision.Run, decide(HealthTrigger.Message, lastDeliberateAt = t0 - 1))
+        assertEquals(SyncDecision.Ignore, decide(HealthTrigger.Message, running = true))
+        // An upload error's back-off does not hold it; a missing letterbox does.
+        assertEquals(SyncDecision.Run, decide(HealthTrigger.Message, backoffUntil = t0 + 60 * minute))
+        assertEquals(
+            SyncDecision.Skip(SkipReason.NoBackendSupport),
+            decide(HealthTrigger.Message, backoffUntil = t0 + 60 * minute, backoffReason = SkipReason.NoBackendSupport),
+        )
+        assertEquals(SyncDecision.Run, decide(HealthTrigger.Message, backoffUntil = t0, backoffReason = SkipReason.NoBackendSupport))
+    }
+
+    @Test
+    fun messageSyncsQueueOneFollowUp() {
+        val m = MessageSyncs()
+        m.begin(listOf("a"))
+        assertEquals(listOf("a"), m.running)
+        // Requests while it runs: the first queues the follow-up, later ones join it.
+        assertTrue(m.queue("b"))
+        assertFalse(m.queue("c"))
+        assertFalse(m.queue("b"))
+        assertTrue(m.queued)
+        assertEquals(listOf("b", "c"), m.queuedIds)
+        assertEquals(listOf("a"), m.end())
+        assertEquals(emptyList(), m.running)
+        assertEquals(listOf("b", "c"), m.takeFollowUp())
+        assertFalse(m.queued)
+        assertNull(m.takeFollowUp())
+    }
+
+    @Test
+    fun messageSyncEventsCarryTheirIds() {
+        assertEquals(
+            """{"state":"started","trigger":"message","id":"m-1"}""",
+            HealthSyncEvent.Started(HealthTrigger.Message, "m-1").detail().toString(),
+        )
+        val done = HealthSyncEvent.Done(3).forIds(listOf("a", "b"))
+        assertEquals(
+            listOf("""{"state":"done","count":3,"id":"a"}""", """{"state":"done","count":3,"id":"b"}"""),
+            done.map { it.detail().toString() },
+        )
+        // A sync no message asked for: one event, without an id.
+        assertEquals(listOf("""{"state":"error","error":"x"}"""), HealthSyncEvent.Error("x").forIds(emptyList()).map { it.detail().toString() })
+        assertEquals(
+            """{"state":"skipped","reason":"no-permission","id":"z"}""",
+            HealthSyncEvent.Skipped(SkipReason.NoPermission).withId("z").detail().toString(),
+        )
+
+        assertEquals(WebMessage.HealthSyncForMessage("t-1.a:b_c"), ShellMessages.parse("""{"type":"health.syncForMessage","id":"t-1.a:b_c"}"""))
+        assertNull(ShellMessages.parse("""{"type":"health.syncForMessage"}"""))
+        assertNull(ShellMessages.parse("""{"type":"health.syncForMessage","id":""}"""))
+        assertNull(ShellMessages.parse("""{"type":"health.syncForMessage","id":"a b"}"""))
+        assertNull(ShellMessages.parse("""{"type":"health.syncForMessage","id":"${"x".repeat(65)}"}"""))
     }
 }
