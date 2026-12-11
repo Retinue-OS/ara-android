@@ -643,7 +643,10 @@ instead of failing: it opens the web app's address in the browser that made
 it, and installing it there again puts the new shortcut in the old one's place
 (same name, same browser: on the bar, in its folders, or in All apps), unpins
 the dead one and keeps the address. Web apps pinned before this build are
-recorded the next time Ara reads its pinned shortcuts. Android never shows a launcher a
+recorded the next time Ara reads its pinned shortcuts. Only browsers' shortcuts (apps that open
+https links) count as web apps: another app's shortcut that its app removes,
+a chat or a route, is simply gone as before. A web app removed in the browser
+on purpose also shows as needing reinstalling; Remove takes it out of Ara. Android never shows a launcher a
 shortcut's intent, so Ara never sees the address directly: it keeps whatever
 web address the browser puts in the shortcut's id or extras when it is pinned
 (logged as `AppCatalog: pinned shortcut …`, `adb logcat -s AppCatalog`), uses

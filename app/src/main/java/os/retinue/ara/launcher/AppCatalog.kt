@@ -159,6 +159,24 @@ object AppCatalog {
         }
     }
 
+    /**
+     * Whether [packageName] is a browser (it opens https links): only a
+     * browser's shortcuts are web apps, kept on record and offered for
+     * reinstalling. Another app's shortcut (a chat, a route) that its app
+     * removed is simply gone, as it always was.
+     */
+    fun isBrowser(context: Context, packageName: String): Boolean {
+        val probe = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.org/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(packageName)
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL).isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** Whether Ara may read pinned shortcuts now: the default home app, the user unlocked. */
     fun hasShortcutAccess(context: Context): Boolean = try {
         context.getSystemService(LauncherApps::class.java)?.hasShortcutHostPermission() == true
@@ -174,7 +192,13 @@ object AppCatalog {
     suspend fun shortcutState(context: Context, packageName: String, shortcutId: String): ShortcutState =
         withContext(Dispatchers.IO) {
             val apps = context.getSystemService(LauncherApps::class.java) ?: return@withContext ShortcutState.NoAccess
-            if (!apps.hasShortcutHostPermission()) return@withContext ShortcutState.NoAccess
+            val access = try {
+                apps.hasShortcutHostPermission()
+            } catch (e: IllegalStateException) {
+                // The user is locked.
+                false
+            }
+            if (!access) return@withContext ShortcutState.NoAccess
             val query = LauncherApps.ShortcutQuery()
                 .setPackage(packageName)
                 .setShortcutIds(listOf(shortcutId))

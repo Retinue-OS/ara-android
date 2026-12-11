@@ -180,9 +180,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
         _hostAccess.value = AppCatalog.hasShortcutAccess(appCtx)
         val pinned = AppCatalog.pinnedShortcuts(appCtx)
         _pinned.value = pinned
-        if (pinned.isEmpty()) return
+        // Only browsers' shortcuts are web apps; another app's removed shortcut is simply gone.
+        val webApps = withContext(Dispatchers.IO) { pinned.filter { AppCatalog.isBrowser(appCtx, it.packageName) } }
+        if (webApps.isEmpty()) return
         store.updateWebApps { records ->
-            pinned.fold(records) { acc, p ->
+            webApps.fold(records) { acc, p ->
                 if (acc.any { it.key == LauncherEntry.Launchable.shortcutKey(p.packageName, p.shortcutId) }) acc
                 else WebAppRecords.with(acc, WebAppRecord(p.label, p.packageName, p.shortcutId))
             }
@@ -195,8 +197,11 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
             val held = shortcutsOf(launcher.value) +
                 _pinned.value.map { it.packageName to it.shortcutId } +
                 webApps.value.map { it.packageName to it.shortcutId }
+            val browsers = withContext(Dispatchers.IO) {
+                held.map { it.first }.distinct().filter { AppCatalog.isBrowser(appCtx, it) }.toSet()
+            }
             val broken = held.distinct().filter { (pkg, id) ->
-                AppCatalog.shortcutState(appCtx, pkg, id).broken
+                pkg in browsers && AppCatalog.shortcutState(appCtx, pkg, id).broken
             }.mapTo(mutableSetOf()) { (pkg, id) -> LauncherEntry.Launchable.shortcutKey(pkg, id) }
             _brokenShortcuts.value = broken
         }

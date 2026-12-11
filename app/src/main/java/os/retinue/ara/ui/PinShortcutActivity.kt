@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import os.retinue.ara.R
 import os.retinue.ara.data.AraStore
 import os.retinue.ara.launcher.AppCatalog
@@ -135,19 +137,24 @@ class PinShortcutActivity : ComponentActivity() {
                 val found = ShortcutUrls.find(AppCatalog.urlCandidates(info))
                 // A web app the browser had removed, installed again: it takes the old one's place,
                 // on the bar, in folders, or (only recorded) in All apps.
-                val old = replaceableWebApp(store, info.`package`, label)
+                val browser = withContext(Dispatchers.IO) { AppCatalog.isBrowser(applicationContext, info.`package`) }
+                val old = if (browser) replaceableWebApp(store, info.`package`, label) else null
                 val url = found ?: old?.url
-                // Ara's own record, so the web app stays listed should the browser remove it later.
-                store.updateWebApps { records ->
-                    val kept = if (old != null) WebAppRecords.without(records, old.key) else records
-                    WebAppRecords.with(kept, WebAppRecord(label, info.`package`, info.id, url))
+                // Ara's own record of a web app, so it stays listed should the browser remove it later.
+                if (browser) {
+                    store.updateWebApps { records ->
+                        val kept = if (old != null) WebAppRecords.without(records, old.key) else records
+                        WebAppRecords.with(kept, WebAppRecord(label, info.`package`, info.id, url))
+                    }
                 }
                 if (old != null) {
-                    store.updateLauncher { ShortcutRecovery.replaceShortcut(it, old, info.id) }
+                    val (before, after) = store.updateLauncher { ShortcutRecovery.replaceShortcut(it, old, info.id) }
                     // The dead one goes for good: off Android's pinned list, so out of All apps.
                     AppCatalog.unpinShortcut(applicationContext, old.packageName, old.shortcutId)
-                    replaced = true
-                } else {
+                    // Back in its spot on the bar or in a folder; one that was only in All apps goes where the user chose.
+                    replaced = before != after
+                }
+                if (!replaced) {
                     when (placement) {
                         Placement.AllAppsOnly -> Unit
                         Placement.Bar -> store.updateLauncher { it.add(entry) }

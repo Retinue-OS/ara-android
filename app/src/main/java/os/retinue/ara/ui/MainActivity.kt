@@ -115,6 +115,7 @@ import os.retinue.ara.keyboard.KeyboardRuntime
 import os.retinue.ara.keyboard.PageFacts
 import os.retinue.ara.keyboard.PageOutcome
 import os.retinue.ara.keyboard.PageRequest
+import os.retinue.ara.launcher.AppCatalog
 import os.retinue.ara.launcher.AppInfo
 import os.retinue.ara.launcher.AppUsage
 import os.retinue.ara.launcher.LauncherCodec
@@ -1729,6 +1730,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     /** A web app's shortcut turned out gone when started: offer the way back, and mark it. */
     private fun onShortcutGone(entry: LauncherEntry.Shortcut) {
+        if (!AppCatalog.isBrowser(this, entry.packageName)) {
+            // Another app's shortcut (a chat, a route): nothing to reinstall, as before.
+            Toast.makeText(this, R.string.shortcut_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
         brokenShortcut = entry
         viewModel.refreshBrokenShortcuts()
     }
