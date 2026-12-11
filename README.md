@@ -658,6 +658,28 @@ out of a folder keeps it in All apps; long-press it there and choose "Remove
 from phone" to unpin it, which also takes it off the bar and out of every
 folder. Web apps Chrome installs as WebAPKs are ordinary apps in All apps.
 
+A browser may remove or disable a web app's shortcut on its own (an update, its
+data cleared); Edge does, and only Chrome's WebAPKs are spared, being real
+apps. Ara keeps its own record of every web app pinned to it (name, browser,
+shortcut, address), because Android's list of pinned shortcuts simply drops a
+removed one; so a removed web app stays listed in All apps, and is marked with
+a warning badge there, on the bar and in folders. A tap offers **Reinstall**
+instead of failing: it opens the web app's address in the browser that made
+it, and installing it there again puts the new shortcut in the old one's place
+(same name, same browser: on the bar, in its folders, or in All apps), unpins
+the dead one and keeps the address. Web apps pinned before this build are
+recorded the next time Ara reads its pinned shortcuts. Only browsers' shortcuts (apps that open
+https links) count as web apps: another app's shortcut that its app removes,
+a chat or a route, is simply gone as before. A web app removed in the browser
+on purpose also shows as needing reinstalling; Remove takes it out of Ara. Android never shows a launcher a
+shortcut's intent, so Ara never sees the address directly: it keeps whatever
+web address the browser puts in the shortcut's id or extras when it is pinned
+(logged as `AppCatalog: pinned shortcut …`, `adb logcat -s AppCatalog`), uses
+a chamber app of the same name, or lets the user add one in that dialog; it
+never asks for it at installation. Without an address, Reinstall opens the
+browser on its start page. A shortcut Ara cannot read because it is not the
+default home app at that moment is never marked: that passes once it is again.
+
 Uninstalled apps leave the bar by themselves, also from inside folders (a
 folder stays, even when that empties it), and an uninstalled browser takes the
 web apps it installed along. Android tells Ara when an app is uninstalled with

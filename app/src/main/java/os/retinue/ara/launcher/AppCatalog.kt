@@ -159,6 +159,94 @@ object AppCatalog {
         }
     }
 
+    /**
+     * Whether [packageName] is a browser (it opens https links): only a
+     * browser's shortcuts are web apps, kept on record and offered for
+     * reinstalling. Another app's shortcut (a chat, a route) that its app
+     * removed is simply gone, as it always was.
+     */
+    fun isBrowser(context: Context, packageName: String): Boolean {
+        val probe = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.org/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+            .setPackage(packageName)
+        return try {
+            @Suppress("DEPRECATION")
+            context.packageManager.queryIntentActivities(probe, PackageManager.MATCH_ALL).isNotEmpty()
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Whether Ara may read pinned shortcuts now: the default home app, the user unlocked. */
+    fun hasShortcutAccess(context: Context): Boolean = try {
+        context.getSystemService(LauncherApps::class.java)?.hasShortcutHostPermission() == true
+    } catch (e: IllegalStateException) {
+        false
+    }
+
+    /**
+     * Whether the shortcut [shortcutId] of [packageName] can still be started.
+     * Without the shortcut host permission (Ara not the default home app, a
+     * locked user) the answer is [ShortcutState.NoAccess], never "broken".
+     */
+    suspend fun shortcutState(context: Context, packageName: String, shortcutId: String): ShortcutState =
+        withContext(Dispatchers.IO) {
+            val apps = context.getSystemService(LauncherApps::class.java) ?: return@withContext ShortcutState.NoAccess
+            val access = try {
+                apps.hasShortcutHostPermission()
+            } catch (e: IllegalStateException) {
+                // The user is locked.
+                false
+            }
+            if (!access) return@withContext ShortcutState.NoAccess
+            val query = LauncherApps.ShortcutQuery()
+                .setPackage(packageName)
+                .setShortcutIds(listOf(shortcutId))
+                .setQueryFlags(
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                        LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST,
+                )
+            val info = try {
+                apps.getShortcuts(query, Process.myUserHandle())?.firstOrNull()
+            } catch (e: SecurityException) {
+                return@withContext ShortcutState.NoAccess
+            } catch (e: IllegalStateException) {
+                return@withContext ShortcutState.NoAccess
+            }
+            when {
+                info == null -> ShortcutState.Missing
+                !info.isEnabled -> ShortcutState.Disabled
+                else -> ShortcutState.Ok
+            }
+        }
+
+    /**
+     * What a launcher is shown of [info] that may carry its web address, for
+     * [ShortcutUrls.find]: the id, the locus id and the extras' strings. The
+     * intent itself, which holds the URL, Android strips before a launcher
+     * sees the shortcut. Logged once per pin, so what a browser puts there can
+     * be seen with `adb logcat -s AppCatalog`.
+     */
+    fun urlCandidates(info: ShortcutInfo): List<String?> {
+        val extras = info.extras
+        val extraStrings = extras?.keySet().orEmpty().sorted().mapNotNull { k ->
+            @Suppress("DEPRECATION")
+            when (val v = extras?.get(k)) {
+                is String -> v
+                is CharSequence -> v.toString()
+                else -> null
+            }
+        }
+        val candidates = listOf(info.id, info.locusId?.id) + extraStrings
+        Log.i(
+            TAG,
+            "pinned shortcut ${info.`package`}: id=${info.id} locus=${info.locusId?.id} " +
+                "extras=${extras?.keySet()?.sorted()} longLabel=${info.longLabel}",
+        )
+        return candidates
+    }
+
     /** The short label, else the long one, else the package name. */
     fun labelOf(info: ShortcutInfo): String {
         info.shortLabel?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }

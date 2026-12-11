@@ -1,5 +1,9 @@
 package os.retinue.ara.ui
 
+import kotlinx.coroutines.flow.map
+import java.text.Collator
+import os.retinue.ara.launcher.WebAppRecords
+import os.retinue.ara.launcher.WebAppRecord
 import android.app.Application
 import android.net.Uri
 import android.widget.Toast
@@ -57,8 +61,44 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     private val _apps = MutableStateFlow<List<AppInfo>>(emptyList())
     val apps: StateFlow<List<AppInfo>> = _apps.asStateFlow()
 
-    private val _shortcuts = MutableStateFlow<List<PinnedShortcut>>(emptyList())
-    val shortcuts: StateFlow<List<PinnedShortcut>> = _shortcuts.asStateFlow()
+    /** Whether Ara may read pinned shortcuts now (it is the default home app, the user unlocked). */
+    private val _hostAccess = MutableStateFlow(false)
+
+    /** The shortcuts Android reports pinned to Ara (empty while Ara is not the home app). */
+    private val _pinned = MutableStateFlow<List<PinnedShortcut>>(emptyList())
+
+    /** Ara's own record of the web apps pinned to it (see [WebAppRecord]). */
+    val webApps: StateFlow<List<WebAppRecord>> =
+        store.webApps.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * The web apps All apps and the tray list: those Android reports pinned,
+     * and the recorded ones it no longer reports because the browser removed
+     * them, so they stay listed (badged) and can be reinstalled. Only while
+     * Ara can read pinned shortcuts at all: otherwise every recorded one
+     * would look removed.
+     */
+    val shortcuts: StateFlow<List<PinnedShortcut>> =
+        combine(_pinned, webApps, _hostAccess) { pinned, records, access ->
+            if (!access) return@combine pinned
+            val collator = Collator.getInstance()
+            WebAppRecords.listed(pinned.map { WebAppRecord(it.label, it.packageName, it.shortcutId) }, records)
+                .map { PinnedShortcut(it.label, it.packageName, it.shortcutId) }
+                .sortedWith { a, b -> collator.compare(a.label, b.label) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** The web addresses known for web apps, by shortcut key. */
+    val shortcutUrls: StateFlow<Map<String, String>> =
+        webApps.map { records -> records.mapNotNull { r -> r.url?.let { r.key to it } }.toMap() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /**
+     * The shortcut keys on the bar, in folders or in All apps whose shortcut
+     * the browser removed or disabled (see [ShortcutState]); refreshed with the
+     * apps. Empty while Ara cannot tell (not the default home app).
+     */
+    private val _brokenShortcuts = MutableStateFlow<Set<String>>(emptySet())
+    val brokenShortcuts: StateFlow<Set<String>> = _brokenShortcuts.asStateFlow()
 
     /**
      * The shown endpoint's chamber apps (see [ChamberApps]) as the entries
@@ -85,7 +125,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
      */
     internal val trayItems: StateFlow<List<DrawerItem>> =
         combine(
-            combine(_apps, _shortcuts, chamberApps, ::Triple),
+            combine(_apps, shortcuts, chamberApps, ::Triple),
             launcher,
             store.launches,
             _usage,
@@ -126,7 +166,58 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshApps() {
         viewModelScope.launch {
             _apps.value = AppCatalog.launchableApps(appCtx)
-            _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            readPinned()
+            refreshBrokenShortcuts()
+        }
+    }
+
+    /**
+     * Read Android's pinned shortcuts, and record any not yet recorded (pinned
+     * before Ara kept records, or by an older build), so they too stay
+     * listed if the browser removes them later.
+     */
+    private suspend fun readPinned() {
+        _hostAccess.value = AppCatalog.hasShortcutAccess(appCtx)
+        val pinned = AppCatalog.pinnedShortcuts(appCtx)
+        _pinned.value = pinned
+        // Only browsers' shortcuts are web apps; another app's removed shortcut is simply gone.
+        val webApps = withContext(Dispatchers.IO) { pinned.filter { AppCatalog.isBrowser(appCtx, it.packageName) } }
+        if (webApps.isEmpty()) return
+        store.updateWebApps { records ->
+            webApps.fold(records) { acc, p ->
+                if (acc.any { it.key == LauncherEntry.Launchable.shortcutKey(p.packageName, p.shortcutId) }) acc
+                else WebAppRecords.with(acc, WebAppRecord(p.label, p.packageName, p.shortcutId))
+            }
+        }
+    }
+
+    /** Check every web app Ara holds (bar, folders, All apps) and note the ones whose shortcut is gone. */
+    fun refreshBrokenShortcuts() {
+        viewModelScope.launch {
+            val held = shortcutsOf(launcher.value) +
+                _pinned.value.map { it.packageName to it.shortcutId } +
+                webApps.value.map { it.packageName to it.shortcutId }
+            val browsers = withContext(Dispatchers.IO) {
+                held.map { it.first }.distinct().filter { AppCatalog.isBrowser(appCtx, it) }.toSet()
+            }
+            val broken = held.distinct().filter { (pkg, id) ->
+                pkg in browsers && AppCatalog.shortcutState(appCtx, pkg, id).broken
+            }.mapTo(mutableSetOf()) { (pkg, id) -> LauncherEntry.Launchable.shortcutKey(pkg, id) }
+            _brokenShortcuts.value = broken
+        }
+    }
+
+    /**
+     * Remember (or, with null, forget) the web address of [entry]'s web app;
+     * one not yet recorded (a bar entry from before Ara kept records) is
+     * recorded with it.
+     */
+    fun setShortcutUrl(entry: LauncherEntry.Shortcut, url: String?) {
+        viewModelScope.launch {
+            store.updateWebApps { records ->
+                if (records.any { it.key == entry.key }) WebAppRecords.withUrl(records, entry.key, url)
+                else WebAppRecords.with(records, WebAppRecord(entry.label, entry.packageName, entry.shortcutId, url))
+            }
         }
     }
 
@@ -279,11 +370,16 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun resetLauncher() = updateLauncher { LauncherConfig.DEFAULT }
 
     /** Remove a shortcut (a web app) for good: unpinned, off the bar, out of folders and out of All apps. */
-    fun forget(shortcut: PinnedShortcut) {
+    fun forget(shortcut: PinnedShortcut) = forgetShortcut(shortcut.packageName, shortcut.shortcutId)
+
+    /** [forget] by package and id: also for a bar entry whose shortcut is gone, and so in no list of pinned ones. */
+    fun forgetShortcut(packageName: String, shortcutId: String) {
         viewModelScope.launch {
-            editLauncher { it.withoutShortcut(shortcut.packageName, shortcut.shortcutId) }
-            AppCatalog.unpinShortcut(appCtx, shortcut.packageName, shortcut.shortcutId)
-            _shortcuts.value = AppCatalog.pinnedShortcuts(appCtx)
+            editLauncher { it.withoutShortcut(packageName, shortcutId) }
+            AppCatalog.unpinShortcut(appCtx, packageName, shortcutId)
+            store.updateWebApps { WebAppRecords.without(it, LauncherEntry.Launchable.shortcutKey(packageName, shortcutId)) }
+            readPinned()
+            refreshBrokenShortcuts()
         }
     }
 
@@ -417,3 +513,13 @@ fun PinnedShortcut.toEntry() = LauncherEntry.Shortcut(ShellViewModel.newId(), la
 /** A launcher entry for this app of the endpoint [endpointId]'s chambers, on the bar or in a folder. */
 fun ChamberApp.toEntry(endpointId: String, id: String = ShellViewModel.newId()) =
     LauncherEntry.ChamberApp(id, name, endpointId, chamber, this.id, AppsLogic.startPath(url))
+
+/** Every web app on the bar and in its folders, as (package, shortcut id). */
+internal fun shortcutsOf(config: LauncherConfig): List<Pair<String, String>> =
+    config.entries.flatMap { entry ->
+        when (entry) {
+            is LauncherEntry.Shortcut -> listOf(entry)
+            is LauncherEntry.Folder -> entry.apps.filterIsInstance<LauncherEntry.Shortcut>()
+            else -> emptyList()
+        }
+    }.map { it.packageName to it.shortcutId }
