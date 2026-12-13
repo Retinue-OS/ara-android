@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Ara keyboard (ime/AraInputMethodService). One subtype, language-neutral:
+     the draft takes whatever the user writes or dictates. supportsSwitchingToNextInputMethod:
+     Android's own keyboard switcher is used; the keyboard shows a key of its own
+     only where the system asks for one (issue #32). -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype
+        android:label="@string/ime_name"
+        android:imeSubtypeMode="keyboard"
+        android:isAsciiCapable="true" />
+</input-method>

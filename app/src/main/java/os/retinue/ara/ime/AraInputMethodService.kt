@@ -1,0 +1,290 @@
+package os.retinue.ara.ime
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.inputmethodservice.InputMethodService
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeViewModelStoreOwner
+import androidx.savedstate.SavedStateRegistry
+import androidx.savedstate.SavedStateRegistryController
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import os.retinue.ara.ui.AraTheme
+import os.retinue.ara.ui.MicPermissionActivity
+
+/** What the keyboard is busy with, if anything. */
+enum class KeyboardPhase { Idle, Recording, Transcribing, Processing }
+
+/** The whole state the keyboard's view shows. */
+data class KeyboardUiState(
+    val draft: Draft = Draft(),
+    val phase: KeyboardPhase = KeyboardPhase.Idle,
+    val field: FieldKind = FieldKind.Normal,
+    val issue: KeyboardIssue? = null,
+    val micDenied: Boolean = false,
+    /** The system wants the keyboard to offer its own switch key (issue #32). */
+    val showSwitchKey: Boolean = false,
+)
+
+/**
+ * Ara as the phone's system keyboard (issue #32, step 1: the shell). The
+ * keyboard does not type into the app directly: text is composed in its own
+ * draft — by voice, or with the system's text field in the draft area — and
+ * reworked by Ara on *Process*; *Type it in* enters it into the app's field
+ * and clears the draft. Sending stays the user's own tap in the app.
+ *
+ * Typed text stays on the phone until Process. A dictation take goes to the
+ * foreground instance's `/conversations/transcribe?cleanup=0` when the user
+ * stops recording (raw transcript, no model). In a password field, or where
+ * the app asks keyboards not to learn, there is no draft and no Ara: the
+ * view says so and offers only the switch to another keyboard.
+ */
+class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    private val savedState = SavedStateRegistryController.create(this)
+    private val vmStore = ViewModelStore()
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
+    override val viewModelStore: ViewModelStore get() = vmStore
+    override val savedStateRegistry: SavedStateRegistry get() = savedState.savedStateRegistry
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var work: Job? = null
+    private lateinit var client: AraKeyboardClient
+    private lateinit var recorder: DraftRecorder
+
+    private var state by mutableStateOf(KeyboardUiState())
+
+    override fun onCreate() {
+        super.onCreate()
+        savedState.performRestore(null)
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
+        client = AraKeyboardClient(this)
+        recorder = DraftRecorder(this)
+    }
+
+    override fun onCreateInputView(): View {
+        // Compose finds its owners on the window's decor view.
+        window.window?.decorView?.let { decor ->
+            decor.setViewTreeLifecycleOwner(this)
+            decor.setViewTreeViewModelStoreOwner(this)
+            decor.setViewTreeSavedStateRegistryOwner(this)
+        }
+        return ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@AraInputMethodService)
+            setViewTreeViewModelStoreOwner(this@AraInputMethodService)
+            setViewTreeSavedStateRegistryOwner(this@AraInputMethodService)
+            setContent {
+                AraTheme {
+                    AraKeyboardView(
+                        state = state,
+                        actions = actions,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        state = state.copy(
+            field = AraKeyboardLogic.fieldKind(info.inputType, info.imeOptions),
+            issue = null,
+            micDenied = false,
+            showSwitchKey = shouldOfferSwitchingToNextInputMethod(),
+        )
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        // A take is not left running behind a hidden keyboard.
+        if (state.phase == KeyboardPhase.Recording) {
+            recorder.discard()
+            state = state.copy(phase = KeyboardPhase.Idle)
+        }
+        lifecycleRegistry.currentState = Lifecycle.State.STARTED
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onDestroy() {
+        recorder.discard()
+        scope.cancel()
+        lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
+        vmStore.clear()
+        super.onDestroy()
+    }
+
+    // The draft is the keyboard's own field; full-screen extract mode would hide it.
+    override fun onEvaluateFullscreenMode(): Boolean = false
+
+    private val actions = object : KeyboardActions {
+        override fun edit(text: String) {
+            state = state.copy(draft = Draft(text, state.draft.undo), issue = null)
+        }
+
+        override fun mic() = toggleMic()
+
+        override fun process() = runProcess()
+
+        override fun typeIn() {
+            val text = state.draft.text
+            if (text.isEmpty()) return
+            val ic = currentInputConnection ?: return
+            ic.commitText(text, 1)
+            state = state.copy(draft = state.draft.typedIn(), issue = null)
+        }
+
+        override fun pullIn() {
+            val ic = currentInputConnection ?: return
+            val selected = ic.getSelectedText(0)?.toString()
+            val text = if (!selected.isNullOrEmpty()) selected else {
+                // The whole field: everything before and after the cursor.
+                val before = ic.getTextBeforeCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty()
+                val after = ic.getTextAfterCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty()
+                if (before.isEmpty() && after.isEmpty()) return
+                // Select it, so "Type it in" replaces what was pulled in.
+                ic.setSelection(0, before.length + after.length)
+                before + after
+            }
+            state = state.copy(draft = state.draft.pulledIn(text), issue = null)
+        }
+
+        override fun clear() {
+            state = state.copy(draft = state.draft.cleared(), issue = null)
+        }
+
+        override fun undo() {
+            state = state.copy(draft = state.draft.undone(), issue = null)
+        }
+
+        override fun enter() {
+            val ic = currentInputConnection ?: return
+            val info = currentInputEditorInfo
+            val action = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+            if (action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED &&
+                info?.imeOptions?.and(EditorInfo.IME_FLAG_NO_ENTER_ACTION) == 0
+            ) {
+                ic.performEditorAction(action)
+            } else {
+                ic.commitText("\n", 1)
+            }
+        }
+
+        override fun backspace() {
+            currentInputConnection?.deleteSurroundingText(1, 0)
+        }
+
+        override fun switchKeyboard() {
+            if (!switchToNextInputMethod(false)) {
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                    .showInputMethodPicker()
+            }
+        }
+
+        override fun cancel() {
+            work?.cancel()
+            if (state.phase == KeyboardPhase.Recording) recorder.discard()
+            state = state.copy(phase = KeyboardPhase.Idle)
+        }
+    }
+
+    private fun toggleMic() {
+        when (state.phase) {
+            KeyboardPhase.Recording -> finishTake()
+            KeyboardPhase.Idle -> {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    // An input method cannot ask itself: a small activity of the app does.
+                    state = state.copy(micDenied = true)
+                    startActivity(
+                        Intent(this, MicPermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    )
+                    return
+                }
+                val started = recorder.start(onMaxDuration = { finishTake() })
+                state = if (started) {
+                    state.copy(phase = KeyboardPhase.Recording, issue = null, micDenied = false)
+                } else {
+                    state.copy(issue = KeyboardIssue.Failed)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun finishTake() {
+        if (state.phase != KeyboardPhase.Recording) return
+        val take = recorder.stop()
+        if (take == null) {
+            state = state.copy(phase = KeyboardPhase.Idle)
+            return
+        }
+        state = state.copy(phase = KeyboardPhase.Transcribing)
+        work = scope.launch {
+            try {
+                when (val r = client.transcribe(take, DraftRecorder.MIME)) {
+                    is KeyboardResult.Text -> state = state.copy(draft = state.draft.dictated(r.text))
+                    is KeyboardResult.Issue -> state = state.copy(issue = r.issue)
+                }
+            } finally {
+                take.delete()
+                state = state.copy(phase = KeyboardPhase.Idle)
+            }
+        }
+    }
+
+    private fun runProcess() {
+        val draft = state.draft.text.trim()
+        if (draft.isEmpty() || state.phase != KeyboardPhase.Idle) return
+        if (draft.length > AraKeyboardLogic.MAX_DRAFT) {
+            state = state.copy(issue = KeyboardIssue.TooLong)
+            return
+        }
+        state = state.copy(phase = KeyboardPhase.Processing, issue = null)
+        work = scope.launch {
+            try {
+                when (val r = client.process(draft)) {
+                    is KeyboardResult.Text -> state = state.copy(draft = state.draft.processed(r.text))
+                    is KeyboardResult.Issue -> state = state.copy(issue = r.issue)
+                }
+            } finally {
+                state = state.copy(phase = KeyboardPhase.Idle)
+            }
+        }
+    }
+}
+
+/** What the keyboard's view can ask of the service. */
+interface KeyboardActions {
+    fun edit(text: String)
+    fun mic()
+    fun process()
+    fun typeIn()
+    fun pullIn()
+    fun clear()
+    fun undo()
+    fun enter()
+    fun backspace()
+    fun switchKeyboard()
+    fun cancel()
+}

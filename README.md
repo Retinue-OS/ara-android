@@ -19,7 +19,9 @@ a specialized browser and home launcher around the
   server — per endpoint, where switched on), and the **keyboard for other
   devices** (the phone as a Bluetooth keyboard, so Retinue can type into a
   headset, a TV or another computer, passwords from the password manager
-  included).
+  included), and the **Ara keyboard** (Ara as the phone's own system keyboard:
+  a draft, dictated or pulled in from the field, reworked by Ara on
+  *Process*, entered with *Type it in*).
 
 The old native voice loop (SpeechRecognizer, `/message` job polling, the answer
 screen) is gone: continuous conversation is now a per-thread mode of the web
@@ -1353,6 +1355,66 @@ are not offered (the descriptor is a keyboard only).
 
 ---
 
+## The Ara keyboard
+
+Ara can be the phone's **system keyboard** (an Android input method), so text
+can be written with Ara's help in any app
+([issue #32](https://github.com/Retinue-OS/ara-android/issues/32); this is
+step 1 of its order, the keyboard shell). It is separate from the
+[keyboard for other devices](#keyboard-for-other-devices).
+
+The keyboard does not type into the app directly. It has a **draft** of its
+own:
+
+- **Microphone** (right of the draft): tap to dictate, tap ■ to stop. The
+  words are appended to the draft. A take ends by itself after three minutes.
+- **Pull in** (↓): loads the field's selection, or the whole field, into the
+  draft; the whole field is selected so that *Type it in* replaces it.
+- **Clear** / **Undo**: clear the draft; undo brings back the draft a Process,
+  a Clear or a pull-in replaced.
+- **Process**: sends the whole draft to Ara. The draft may be text, an
+  instruction about it, or both ("make this friendlier", "answer: yes,
+  Thursday works"). Ara's reply replaces the draft; it can be edited,
+  processed again, undone or typed in.
+- **Type it in**: enters the draft into the app's field and clears it.
+  Sending stays the user's own tap in the app.
+- **⌫** and **↵** act on the app's field (↵ is the field's own action, *Send*
+  or *Search*, where it has one).
+
+The draft can be edited by touch (moving the cursor, selecting, deleting).
+Typing into it arrives with Dasher and the conventional keyboard (steps 2 and
+4 of the issue); until then, switch keyboards to type by hand.
+
+**Where text goes.** Typed or pulled-in text stays on the phone until
+*Process*. A dictation take is sent to the endpoint shown in the foreground
+when the user stops recording, to `POST /conversations/transcribe?cleanup=0`:
+the raw transcript, without the cleanup model, since *Process* is where text is
+reworked. *Process* posts `{"text": <draft>}` to the same endpoint's
+`POST /keyboard/process`, which answers `{"text"}` from one tool-less model
+call; nothing becomes a thread (server side:
+[retinue#506](https://github.com/Retinue-OS/retinue/pull/506)). Both calls go
+only to that endpoint's origin, with its client certificate and sign-in (see
+[AraHttp](#client-certificate-mutual-tls-and-sign-in)). A server without the
+endpoint answers 404, and the keyboard says the server needs an update. On any
+failure the draft stays as it was.
+
+**Password fields.** In a password field, a PIN field, or a field whose app
+asks keyboards not to learn (`IME_FLAG_NO_PERSONALIZED_LEARNING`), there is no
+draft and no Ara: the keyboard says so and offers the switch to another
+keyboard.
+
+**Switching keyboards.** Android's own keyboard switcher is used. The keyboard
+shows a switch key of its own only where the system reports that it should
+(`shouldOfferSwitchingToNextInputMethod`).
+
+**Setting it up.** Turn on *Ara keyboard* in Android's settings (*System ›
+Keyboard › On-screen keyboard*, or *General management › Keyboard list* on
+Samsung), then pick it with the keyboard switcher. The first tap on the
+microphone asks for the microphone permission through a small screen of the
+app (an input method cannot ask itself); tap the microphone again afterwards.
+
+---
+
 ## Known gaps
 
 - **Web Push does not work inside Android WebView.** In the shell, push
@@ -1390,6 +1452,10 @@ keyboard/  HidKeys, KeyLayouts, KeyPacer,          — pure: the HID descriptor 
            KeyboardRuntime, KeyboardService,        — HID registration, connections, typing; the
            KeyboardPrefs                              foreground service; on/off, last device, layouts
                                                       and modes
+ime/       AraKeyboardLogic (Draft)                — pure: the draft, private fields, the keyboard's URLs,
+                                                      request and reply (unit-tested)
+           AraInputMethodService, AraKeyboardView,  — the system keyboard, its Compose view, its two
+           AraKeyboardClient, DraftRecorder           calls to the endpoint, the dictation take
 health/    HealthSyncLogic, HealthRecords,          — pure: sync gating and back-off, file envelope and name,
            HealthSyncer                               rounds, records → JSON, the order of one sync (unit-tested)
            HealthSyncRuntime, HealthRoundStore      — Health Connect reads, letterbox probe and upload,
@@ -1422,7 +1488,8 @@ ui/        MainActivity, SplitShellActivity,        — the Compose shell (home 
            LauncherEditorScreen, SettingsPageModel,   the launcher bar's editor, the settings page's state
            HealthRationaleActivity,
            KeyboardActivity, SecretTypeActivity,    the keyboard screen, the secret dialog,
-           ConfirmTypeActivity                        the confirmation before typing
+           ConfirmTypeActivity,                       the confirmation before typing,
+           MicPermissionActivity                      the Ara keyboard's microphone permission
 settings/  AppPage, SettingsMessages,               — pure: the settings page's address and policy, its
            SettingsState                              messages both ways, its state (unit-tested)
            AppPageServer, SettingsBridge,           — the page served from the APK, its line to the app,

@@ -322,4 +322,29 @@
     <string name="reminder_default_body">Tap to open</string>
     <string name="reminder_snooze">In %1$d min</string>
     <string name="reminder_skip">Skip today</string>
+
+    <!-- The Ara keyboard (ime/AraInputMethodService, issue #32). -->
+    <string name="ime_name">Ara keyboard</string>
+    <string name="ime_draft_placeholder">Dictate, or pull in the field\'s text, then Process or Type it in</string>
+    <string name="ime_process">Process</string>
+    <string name="ime_type_in">Type it in</string>
+    <string name="ime_mic">Dictate</string>
+    <string name="ime_mic_stop">Stop and transcribe</string>
+    <string name="ime_pull_in">Pull in the field\'s text</string>
+    <string name="ime_clear">Clear the draft</string>
+    <string name="ime_undo">Undo</string>
+    <string name="ime_backspace">Delete in the field</string>
+    <string name="ime_enter">Enter in the field</string>
+    <string name="ime_switch_keyboard">Switch keyboard</string>
+    <string name="ime_private_field">A password field, or one where the app asks keyboards not to learn: no draft and no Ara here. Switch to another keyboard to type.</string>
+    <string name="ime_status_recording">Listening… tap stop to transcribe.</string>
+    <string name="ime_status_transcribing">Transcribing…</string>
+    <string name="ime_status_processing">Ara is working on the draft…</string>
+    <string name="ime_status_mic_permission">Ara needs the microphone: allow it, then tap the microphone again.</string>
+    <string name="ime_issue_no_endpoint">No Retinue endpoint is set up in the Ara app.</string>
+    <string name="ime_issue_not_offered">This Retinue does not offer this yet (update the server).</string>
+    <string name="ime_issue_sign_in">The Retinue server refused the sign-in.</string>
+    <string name="ime_issue_too_long">The draft is too long for Ara.</string>
+    <string name="ime_issue_unavailable">Retinue could not be reached; the draft is unchanged.</string>
+    <string name="ime_issue_failed">That did not work; the draft is unchanged.</string>
 </resources>
