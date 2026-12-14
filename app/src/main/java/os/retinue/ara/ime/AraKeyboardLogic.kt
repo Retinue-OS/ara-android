@@ -89,11 +89,11 @@ object AraKeyboardLogic {
     fun processUrl(base: String): String = "${base.trimEnd('/')}/keyboard/process"
 
     /**
-     * Where a take is transcribed. `cleanup=0`: the raw transcript, since
-     * Process is where the text is reworked, and a dictation the user then
-     * discards has reached no model.
+     * Where a take is transcribed: the web app's own dictation path, Whisper
+     * and then the instance's cleanup pass (names, punctuation), so a take
+     * typed in without Process reads as well as one dictated in the dashboard.
      */
-    fun transcribeUrl(base: String): String = "${base.trimEnd('/')}/conversations/transcribe?cleanup=0"
+    fun transcribeUrl(base: String): String = "${base.trimEnd('/')}/conversations/transcribe"
 
     fun processBody(draft: String): String =
         JsonObject(mapOf("text" to JsonPrimitive(draft))).toString()

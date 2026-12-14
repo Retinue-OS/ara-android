@@ -65,7 +65,7 @@ class AraKeyboardLogicTest {
         assertEquals("https://a.example/keyboard/process", AraKeyboardLogic.processUrl("https://a.example"))
         assertEquals("https://a.example/r/keyboard/process", AraKeyboardLogic.processUrl("https://a.example/r/"))
         assertEquals(
-            "https://a.example/conversations/transcribe?cleanup=0",
+            "https://a.example/conversations/transcribe",
             AraKeyboardLogic.transcribeUrl("https://a.example"),
         )
     }

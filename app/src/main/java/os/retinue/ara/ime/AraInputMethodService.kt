@@ -48,13 +48,14 @@ data class KeyboardUiState(
 /**
  * Ara as the phone's system keyboard (issue #32, step 1: the shell). The
  * keyboard does not type into the app directly: text is composed in its own
- * draft — by voice, or with the system's text field in the draft area — and
- * reworked by Ara on *Process*; *Type it in* enters it into the app's field
- * and clears the draft. Sending stays the user's own tap in the app.
+ * draft — dictated, or pulled in from the field — and reworked by Ara on
+ * *Process*; *Type it in* enters it into the app's field and clears the
+ * draft. Sending stays the user's own tap in the app.
  *
- * Typed text stays on the phone until Process. A dictation take goes to the
- * foreground instance's `/conversations/transcribe?cleanup=0` when the user
- * stops recording (raw transcript, no model). In a password field, or where
+ * Nothing reaches the app's field before Type it in. A dictation take goes to
+ * the foreground instance's `/conversations/transcribe` when the user stops
+ * recording (its Whisper and cleanup pass, as for the web app's dictation);
+ * the draft goes to the instance only on Process. In a password field, or where
  * the app asks keyboards not to learn, there is no draft and no Ara: the
  * view says so and offers only the switch to another keyboard.
  */

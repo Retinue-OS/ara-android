@@ -1385,11 +1385,12 @@ The draft can be edited by touch (moving the cursor, selecting, deleting).
 Typing into it arrives with Dasher and the conventional keyboard (steps 2 and
 4 of the issue); until then, switch keyboards to type by hand.
 
-**Where text goes.** Typed or pulled-in text stays on the phone until
-*Process*. A dictation take is sent to the endpoint shown in the foreground
-when the user stops recording, to `POST /conversations/transcribe?cleanup=0`:
-the raw transcript, without the cleanup model, since *Process* is where text is
-reworked. *Process* posts `{"text": <draft>}` to the same endpoint's
+**Where text goes.** Nothing reaches the app's field, or the app, before
+*Type it in*. A dictation take is sent to the endpoint shown in the foreground
+when the user stops recording, to `POST /conversations/transcribe`, the same
+path as the web app's dictation: the instance's Whisper, then its cleanup pass
+(names from the life store, punctuation). The draft itself goes to the
+instance only on *Process*, which posts `{"text": <draft>}` to the same endpoint's
 `POST /keyboard/process`, which answers `{"text"}` from one tool-less model
 call; nothing becomes a thread (server side:
 [retinue#506](https://github.com/Retinue-OS/retinue/pull/506)). Both calls go
