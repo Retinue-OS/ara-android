@@ -1370,7 +1370,9 @@ own:
 - **Microphone** (right of the draft): tap to dictate, tap ■ to stop. The
   words are appended to the draft. A take ends by itself after three minutes.
 - **Pull in** (↓): loads the field's selection, or the whole field, into the
-  draft; the whole field is selected so that *Type it in* replaces it.
+  draft; the whole field is selected so that *Type it in* replaces it. A field
+  longer than a draft may be (20 000 characters) is not pulled in whole, as it
+  could not be read and replaced in full: select a part of it instead.
 - **Clear** / **Undo**: clear the draft; undo brings back the draft a Process,
   a Clear or a pull-in replaced.
 - **Process**: sends the whole draft to Ara. The draft may be text, an
@@ -1397,8 +1399,11 @@ call; nothing becomes a thread (server side:
 [retinue#506](https://github.com/Retinue-OS/retinue/pull/506)). Both calls go
 only to that endpoint's origin, with its client certificate and sign-in (see
 [AraHttp](#client-certificate-mutual-tls-and-sign-in)). A server without the
-endpoint answers 404, and the keyboard says the server needs an update. On any
-failure the draft stays as it was.
+endpoint answers 404, and the keyboard says the server needs an update; one
+whose Process slots are all taken answers 429, shown as busy. On any failure
+the draft stays as it was, and *Cancel* drops a request's answer however late it
+arrives. The model behind *Process* is chosen on the instance's own settings
+(Settings › This instance › *Ara keyboard*), Sonnet by default.
 
 **Password fields.** In a password field, a PIN field, or a field whose app
 asks keyboards not to learn (`IME_FLAG_NO_PERSONALIZED_LEARNING`), there is no
@@ -1418,7 +1423,9 @@ Android's keyboard picker; *Allow microphone* asks for the permission
 dictation needs. Android lets no app switch a keyboard on by itself. The card
 also says where text goes, as above. Without the permission, the first tap on
 the keyboard's microphone asks for it through a small screen of the app (an
-input method cannot ask itself); tap the microphone again afterwards.
+input method cannot ask itself); tap the microphone again afterwards. Once
+Android no longer shows its dialog (after two refusals), both open Ara's page
+in Android's app settings instead, where the microphone can still be allowed.
 
 ---
 

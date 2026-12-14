@@ -84,7 +84,20 @@ class AraKeyboardLogicTest {
         assertEquals(KeyboardIssue.SignIn, AraKeyboardLogic.issueFor(401))
         assertEquals(KeyboardIssue.SignIn, AraKeyboardLogic.issueFor(403))
         assertEquals(KeyboardIssue.TooLong, AraKeyboardLogic.issueFor(413))
+        assertEquals(KeyboardIssue.Busy, AraKeyboardLogic.issueFor(429))
         assertEquals(KeyboardIssue.Unavailable, AraKeyboardLogic.issueFor(502))
         assertEquals(KeyboardIssue.Failed, AraKeyboardLogic.issueFor(400))
+    }
+
+    @Test
+    fun onlyAFieldReadInFullIsPulledIn() {
+        val max = AraKeyboardLogic.MAX_DRAFT
+        assertEquals("ab", AraKeyboardLogic.wholeField("a", "b"))
+        // Either side came back full: the field may hold more than was read.
+        assertNull(AraKeyboardLogic.wholeField("x".repeat(max), ""))
+        assertNull(AraKeyboardLogic.wholeField("", "x".repeat(max)))
+        // Read in full, but longer than a draft may be.
+        assertNull(AraKeyboardLogic.wholeField("x".repeat(max - 1), "yy"))
+        assertEquals(max, AraKeyboardLogic.wholeField("x".repeat(max - 1), "y")!!.length)
     }
 }

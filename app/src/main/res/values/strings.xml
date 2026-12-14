@@ -345,6 +345,8 @@
     <string name="ime_issue_not_offered">This Retinue does not offer this yet (update the server).</string>
     <string name="ime_issue_sign_in">The Retinue server refused the sign-in.</string>
     <string name="ime_issue_too_long">The draft is too long for Ara.</string>
+    <string name="ime_issue_field_too_long">The field holds more than the draft can take; select a part of it and pull that in.</string>
+    <string name="ime_issue_busy">Ara is busy with other drafts; try again in a moment.</string>
     <string name="ime_issue_unavailable">Retinue could not be reached; the draft is unchanged.</string>
     <string name="ime_issue_failed">That did not work; the draft is unchanged.</string>
 </resources>

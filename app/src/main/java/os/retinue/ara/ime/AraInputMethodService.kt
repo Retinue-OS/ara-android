@@ -70,6 +70,12 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var work: Job? = null
+    /**
+     * Which request may still change the keyboard's state: Cancel, and each
+     * new request, move it on, so an answer that arrives later for an older
+     * one (a cancelled Process the network still finished) is dropped.
+     */
+    private var generation = 0
     private lateinit var client: AraKeyboardClient
     private lateinit var recorder: DraftRecorder
 
@@ -157,14 +163,25 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         override fun pullIn() {
             val ic = currentInputConnection ?: return
             val selected = ic.getSelectedText(0)?.toString()
-            val text = if (!selected.isNullOrEmpty()) selected else {
+            val text = if (!selected.isNullOrEmpty()) {
+                if (selected.length > AraKeyboardLogic.MAX_DRAFT) {
+                    state = state.copy(issue = KeyboardIssue.FieldTooLong)
+                    return
+                }
+                selected
+            } else {
                 // The whole field: everything before and after the cursor.
                 val before = ic.getTextBeforeCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty()
                 val after = ic.getTextAfterCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty()
                 if (before.isEmpty() && after.isEmpty()) return
+                // Only a field read in full is selected and later replaced.
+                val whole = AraKeyboardLogic.wholeField(before, after) ?: run {
+                    state = state.copy(issue = KeyboardIssue.FieldTooLong)
+                    return
+                }
                 // Select it, so "Type it in" replaces what was pulled in.
-                ic.setSelection(0, before.length + after.length)
-                before + after
+                ic.setSelection(0, whole.length)
+                whole
             }
             state = state.copy(draft = state.draft.pulledIn(text), issue = null)
         }
@@ -202,6 +219,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         }
 
         override fun cancel() {
+            generation++
             work?.cancel()
             if (state.phase == KeyboardPhase.Recording) recorder.discard()
             state = state.copy(phase = KeyboardPhase.Idle)
@@ -241,15 +259,19 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             return
         }
         state = state.copy(phase = KeyboardPhase.Transcribing)
+        val mine = ++generation
         work = scope.launch {
             try {
-                when (val r = client.transcribe(take, DraftRecorder.MIME)) {
-                    is KeyboardResult.Text -> state = state.copy(draft = state.draft.dictated(r.text))
-                    is KeyboardResult.Issue -> state = state.copy(issue = r.issue)
+                val r = client.transcribe(take, DraftRecorder.MIME)
+                if (mine == generation) {
+                    state = when (r) {
+                        is KeyboardResult.Text -> state.copy(draft = state.draft.dictated(r.text))
+                        is KeyboardResult.Issue -> state.copy(issue = r.issue)
+                    }
                 }
             } finally {
                 take.delete()
-                state = state.copy(phase = KeyboardPhase.Idle)
+                if (mine == generation) state = state.copy(phase = KeyboardPhase.Idle)
             }
         }
     }
@@ -262,14 +284,18 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             return
         }
         state = state.copy(phase = KeyboardPhase.Processing, issue = null)
+        val mine = ++generation
         work = scope.launch {
             try {
-                when (val r = client.process(draft)) {
-                    is KeyboardResult.Text -> state = state.copy(draft = state.draft.processed(r.text))
-                    is KeyboardResult.Issue -> state = state.copy(issue = r.issue)
+                val r = client.process(draft)
+                if (mine == generation) {
+                    state = when (r) {
+                        is KeyboardResult.Text -> state.copy(draft = state.draft.processed(r.text))
+                        is KeyboardResult.Issue -> state.copy(issue = r.issue)
+                    }
                 }
             } finally {
-                state = state.copy(phase = KeyboardPhase.Idle)
+                if (mine == generation) state = state.copy(phase = KeyboardPhase.Idle)
             }
         }
     }

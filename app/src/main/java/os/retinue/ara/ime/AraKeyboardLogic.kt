@@ -58,7 +58,7 @@ enum class FieldKind {
 }
 
 /** Why a request to the instance did not give a text. */
-enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, Unavailable, Failed }
+enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, FieldTooLong, Busy, Unavailable, Failed }
 
 /** The pure rules of the Ara keyboard (the system input method, see AraInputMethodService). */
 object AraKeyboardLogic {
@@ -85,6 +85,19 @@ object AraKeyboardLogic {
         return if (password) FieldKind.Private else FieldKind.Normal
     }
 
+    /**
+     * The field's text to pull in, from what the app returned around the
+     * cursor when asked for up to [MAX_DRAFT] characters on each side: null
+     * when either side came back full, as the field may hold more than was
+     * read, and selecting and replacing "all of it" would then overwrite text
+     * the draft never had.
+     */
+    fun wholeField(before: String, after: String): String? {
+        if (before.length >= MAX_DRAFT || after.length >= MAX_DRAFT) return null
+        if (before.length + after.length > MAX_DRAFT) return null
+        return before + after
+    }
+
     /** Where Process sends the draft, on the instance at [base] (a normalized base URL). */
     fun processUrl(base: String): String = "${base.trimEnd('/')}/keyboard/process"
 
@@ -108,6 +121,7 @@ object AraKeyboardLogic {
         404, 405 -> KeyboardIssue.NotOffered
         401, 403 -> KeyboardIssue.SignIn
         413 -> KeyboardIssue.TooLong
+        429 -> KeyboardIssue.Busy
         502, 503, 504 -> KeyboardIssue.Unavailable
         else -> KeyboardIssue.Failed
     }

@@ -350,6 +350,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
         imeSetup = imeSetup.copy(micGranted = granted)
+        // Android no longer asks ("don't ask again"): only its page for Ara can allow the mic now.
+        if (micSettingsIfNotAsked && !granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            startSystemPage(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+        }
+        micSettingsIfNotAsked = false
         pendingAudioRequest?.let { request ->
             if (granted) grantAudio(request) else request.deny()
         }
@@ -993,7 +998,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             SettingsAction.KeyboardOpen -> openKeyboard()
             SettingsAction.ImeEnable -> startSystemPage(AraKeyboardSetup.enableSettings())
             SettingsAction.ImePick -> AraKeyboardSetup.showPicker(this)
-            SettingsAction.ImeMic -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
+            SettingsAction.ImeMic -> requestImeMic()
         }
     }
 
@@ -1059,6 +1064,16 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
      * asking after two refusals and answers no by itself: then (no rationale
      * to show before or after the request) its page for Ara opens instead.
      */
+    /** The Ara keyboard's microphone, from its settings card: Ara's app page once Android no longer asks. */
+    private fun requestImeMic() {
+        if (hasMic()) return
+        micSettingsIfNotAsked = !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+        micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    /** The keyboard card's microphone request, made while Android may have stopped asking. */
+    private var micSettingsIfNotAsked = false
+
     private fun requestCallPermission() {
         callsGranted = hasCallPermission()
         if (callsGranted) return
