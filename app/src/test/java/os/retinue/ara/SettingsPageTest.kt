@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Test
 import os.retinue.ara.data.Endpoint
 import os.retinue.ara.data.ShellSettings
+import os.retinue.ara.ime.AraKeyboardSetupState
 import os.retinue.ara.net.CertificateImport
 import os.retinue.ara.settings.AppPage
 import os.retinue.ara.settings.CallsInfo
@@ -101,6 +102,9 @@ class SettingsPageTest {
         assertEquals(SettingsAction.TypeOnDevices(false), p("""{"type":"typing.allowed","on":false}"""))
         assertEquals(SettingsAction.LauncherEdit, p("""{"type":"launcher.edit"}"""))
         assertEquals(SettingsAction.LauncherUsageAccess, p("""{"type":"launcher.usageAccess"}"""))
+        assertEquals(SettingsAction.ImeEnable, p("""{"type":"ime.enable"}"""))
+        assertEquals(SettingsAction.ImePick, p("""{"type":"ime.pick"}"""))
+        assertEquals(SettingsAction.ImeMic, p("""{"type":"ime.mic"}"""))
         assertEquals(SettingsAction.ChooseCertificate("r3", "https://agents.example.com", null), p("""{"type":"endpoint.certificate","request":"r3","baseUrl":"https://agents.example.com","current":null}"""))
         assertEquals(SettingsAction.ImportCertificate("r4", "https://agents.example.com"), p("""{"type":"endpoint.certificateImport","request":"r4","baseUrl":"https://agents.example.com"}"""))
         assertEquals(SettingsAction.ImportCertificate("r5", ""), p("""{"type":"endpoint.certificateImport","request":"r5"}"""), "a new endpoint without an address yet")
@@ -220,6 +224,12 @@ class SettingsPageTest {
         assertFalse(json["endpoints"].toString().contains("typeOnDevices"))
         assertEquals("true", json["launcher"]!!.jsonObject["usageAccess"].toString())
         assertEquals("false", state.copy(usageAccess = false).toJson()["launcher"]!!.jsonObject["usageAccess"].toString())
+        // The Ara keyboard's card: off by default, then as the phone reports it.
+        assertEquals("""{"enabled":false,"selected":false,"micGranted":false}""", json["ime"].toString())
+        assertEquals(
+            """{"enabled":true,"selected":false,"micGranted":true}""",
+            state.copy(ime = AraKeyboardSetupState(enabled = true, micGranted = true)).toJson()["ime"].toString(),
+        )
         assertEquals("""{"type":"state","state":{}}""", SettingsMessages.state(JsonObject(emptyMap())))
         assertEquals(SettingsPageState.frameKey(home), json["current"]!!.jsonObject["frameKey"]!!.jsonPrimitive.content)
     }

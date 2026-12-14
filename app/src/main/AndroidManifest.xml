@@ -5,7 +5,8 @@
     <!-- The web app, model downloads. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- The web app's voice input (granted to the configured origin only) and the wake phrase. -->
+    <!-- The web app's voice input (granted to the configured origin only), the
+         wake phrase and the Ara keyboard's microphone. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- WebView opens the page's audio capture only when the app may also
          change audio settings; without it getUserMedia fails despite RECORD_AUDIO. -->
@@ -281,6 +282,33 @@
             android:name=".ui.ConfirmTypeActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|fontScale|fontWeightAdjustment|density|locale|layoutDirection|colorMode|touchscreen|mcc|mnc|grammaticalGender"
+            android:theme="@style/Theme.Ara.Translucent" />
+
+        <!-- The Ara keyboard (ime/AraInputMethodService): Ara as the phone's
+             system keyboard, with its own draft, Process and Type it in
+             (issue #32). Only the system binds it (BIND_INPUT_METHOD), and only
+             once the user enables it in the system's keyboard settings. -->
+        <service
+            android:name=".ime.AraInputMethodService"
+            android:exported="true"
+            android:label="@string/ime_name"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/ara_input_method" />
+        </service>
+
+        <!-- Asks for the microphone for the keyboard, which cannot show the
+             dialog itself. Invisible, not exported, finishes once answered. -->
+        <activity
+            android:name=".ui.MicPermissionActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
             android:theme="@style/Theme.Ara.Translucent" />
 
         <!-- The package installer reports the outcome of an update here (through

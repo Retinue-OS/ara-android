@@ -246,6 +246,11 @@ function renderLauncher() {
 
 function renderKeyboard() {
   $('[data-keyboard-line]').textContent = L.keyboardLine(state.keyboard);
+  const ime = L.imeCard(state.ime);
+  $('[data-ime-line]').textContent = ime.line;
+  $('[data-ime-enable]').textContent = ime.enableLabel;
+  $('[data-ime-pick]').hidden = !ime.showPick;
+  $('[data-ime-mic]').hidden = !ime.showMic;
 }
 
 function renderUpdates() {
@@ -586,6 +591,9 @@ $('[data-wake-pick]').addEventListener('click', () => send({ type: 'wake.pick' }
 
 $('[data-launcher-edit]').addEventListener('click', () => send({ type: 'launcher.edit' }));
 $('[data-keyboard-open]').addEventListener('click', () => send({ type: 'keyboard.open' }));
+$('[data-ime-enable]').addEventListener('click', () => send({ type: 'ime.enable' }));
+$('[data-ime-pick]').addEventListener('click', () => send({ type: 'ime.pick' }));
+$('[data-ime-mic]').addEventListener('click', () => send({ type: 'ime.mic' }));
 $('[data-launcher-usage-access]').addEventListener('click', () => send({ type: 'launcher.usageAccess' }));
 
 $('[data-update-auto]').addEventListener('change', (e) => send({ type: 'update.auto', on: e.target.checked }));

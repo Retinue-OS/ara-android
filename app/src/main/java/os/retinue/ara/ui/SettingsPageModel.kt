@@ -2,6 +2,7 @@ package os.retinue.ara.ui
 
 import android.content.Context
 import android.text.format.DateUtils
+import os.retinue.ara.ime.AraKeyboardSetupState
 import os.retinue.ara.keyboard.KeyboardStatus
 import os.retinue.ara.BuildConfig
 import os.retinue.ara.R
@@ -61,6 +62,7 @@ internal fun settingsPageState(
     installAllowed: Boolean,
     usageAccess: Boolean,
     keyboard: KeyboardStatus = KeyboardStatus(),
+    ime: AraKeyboardSetupState = AraKeyboardSetupState(),
 ): SettingsPageState {
     val shown = settings.current
     val shownWake = shown?.wake ?: EndpointWake.OFF
@@ -116,6 +118,7 @@ internal fun settingsPageState(
         usageAccess = usageAccess,
         keyboard = keyboard,
         typing = SettingsPageState.typingInfo(settings),
+        ime = ime,
     )
 }
 

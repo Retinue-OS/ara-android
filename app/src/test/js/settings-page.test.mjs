@@ -236,6 +236,22 @@ ok("the call switch is its card's: an endpoint's draft neither carries nor chang
   ]);
 });
 
+ok('the Ara keyboard card leads from off to in use, the microphone once', () => {
+  const off = L.imeCard({ enabled: false, selected: false, micGranted: false });
+  assert.match(off.line, /^Off\./);
+  assert.equal(off.enableLabel, 'Switch on in Android');
+  assert.ok(!off.showPick && !off.showMic, 'nothing to pick or allow before it is on');
+  const on = L.imeCard({ enabled: true, selected: false, micGranted: false });
+  assert.match(on.line, /not the keyboard in use/);
+  assert.match(on.line, /needs the microphone/);
+  assert.ok(on.showPick && on.showMic);
+  assert.equal(on.enableLabel, 'Keyboard settings');
+  const used = L.imeCard({ enabled: true, selected: true, micGranted: true });
+  assert.equal(used.line, 'On and in use.');
+  assert.ok(!used.showPick && !used.showMic);
+  assert.match(L.imeCard(undefined).line, /^Off\./, 'an older state without the card');
+});
+
 ok('typing on other devices says when the phone\'s keyboard is off, for the endpoint shown', () => {
   // `allowed` is the current endpoint's own switch (SettingsPageState.typingInfo), the keyboard
   // the phone's: off for this endpoint, the keyboard being off stands in nobody's way.
