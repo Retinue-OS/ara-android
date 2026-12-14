@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import os.retinue.ara.ime.AraKeyboardSetupState
 import os.retinue.ara.keyboard.KeyLayouts
 import os.retinue.ara.keyboard.KeyboardStatus
 import os.retinue.ara.data.DeviceWebSettings
@@ -204,6 +205,8 @@ data class SettingsPageState(
     val keyboard: KeyboardStatus = KeyboardStatus(),
     /** Whether the current endpoint's page may type on other devices ([typingInfo]). */
     val typing: TypingInfo = TypingInfo(allowed = false),
+    /** The Ara keyboard (the system input method): switched on, in use, microphone. */
+    val ime: AraKeyboardSetupState = AraKeyboardSetupState(),
 ) {
     fun toJson(): JsonObject = buildJsonObject {
         put("version", version)
@@ -334,6 +337,14 @@ data class SettingsPageState(
                 put("connected", keyboard.connected)
                 put("host", keyboard.host?.name.json())
                 put("layout", KeyLayouts.byId(keyboard.layout)?.label ?: keyboard.layout)
+            },
+        )
+        put(
+            "ime",
+            buildJsonObject {
+                put("enabled", ime.enabled)
+                put("selected", ime.selected)
+                put("micGranted", ime.micGranted)
             },
         )
     }

@@ -105,6 +105,15 @@ sealed class SettingsAction {
     /** The keyboard screen (switching it on, pairing, layouts, live typing are native). */
     data object KeyboardOpen : SettingsAction()
 
+    /** Android's list of on-screen keyboards, where the Ara keyboard is switched on. */
+    data object ImeEnable : SettingsAction()
+
+    /** Android's keyboard picker, to make the Ara keyboard the one in use. */
+    data object ImePick : SettingsAction()
+
+    /** The microphone permission, for the Ara keyboard's dictation. */
+    data object ImeMic : SettingsAction()
+
     /** One of the dashboard's per-device preferences (DeviceWebSettings), for every endpoint. */
     data class DeviceSet(val key: String, val value: String?) : SettingsAction()
 }
@@ -179,6 +188,9 @@ object SettingsMessages {
             "launcher.edit" -> SettingsAction.LauncherEdit
             "launcher.usageAccess" -> SettingsAction.LauncherUsageAccess
             "keyboard.open" -> SettingsAction.KeyboardOpen
+            "ime.enable" -> SettingsAction.ImeEnable
+            "ime.pick" -> SettingsAction.ImePick
+            "ime.mic" -> SettingsAction.ImeMic
             "wake.mode" -> {
                 val key = obj.str("mode") ?: return null
                 val mode = WakeMode.entries.firstOrNull { it.key == key } ?: return null

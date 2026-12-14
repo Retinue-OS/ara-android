@@ -1,5 +1,7 @@
 package os.retinue.ara.ui
 
+import os.retinue.ara.ime.AraKeyboardSetup
+import os.retinue.ara.ime.AraKeyboardSetupState
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.KeyguardManager
@@ -260,6 +262,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     private var firstRunEditorShown = false
     private var isDefaultHome by mutableStateOf(false)
     private var micGranted by mutableStateOf(false)
+    private var imeSetup by mutableStateOf(AraKeyboardSetupState())
     private var callsGranted by mutableStateOf(false)
     private var fullScreenIntentAllowed by mutableStateOf(true)
     private var overlayAllowed by mutableStateOf(true)
@@ -346,6 +349,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         micGranted = granted
+        imeSetup = imeSetup.copy(micGranted = granted)
         pendingAudioRequest?.let { request ->
             if (granted) grantAudio(request) else request.deny()
         }
@@ -438,6 +442,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         page.open(this)
         refreshHomeRole()
         micGranted = hasMic()
+        imeSetup = AraKeyboardSetup.state(this)
         callsGranted = hasCallPermission()
 
         onBackPressedDispatcher.addCallback(this, backCallback)
@@ -913,6 +918,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             installAllowed = installAllowed,
             usageAccess = usageAccess,
             keyboard = keyboard,
+            ime = imeSetup,
         )
         val message = SettingsMessages.state(state.toJson())
         val view = remember { SettingsWebView(this@MainActivity, this@MainActivity) }
@@ -985,6 +991,9 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             SettingsAction.UpdateAllowInstalls -> startSystemPage(UpdateRuntime.installSettings(this))
             is SettingsAction.DeviceSet -> viewModel.setDeviceWebSetting(action.key, action.value)
             SettingsAction.KeyboardOpen -> openKeyboard()
+            SettingsAction.ImeEnable -> startSystemPage(AraKeyboardSetup.enableSettings())
+            SettingsAction.ImePick -> AraKeyboardSetup.showPicker(this)
+            SettingsAction.ImeMic -> micPermission.launch(Manifest.permission.RECORD_AUDIO)
         }
     }
 
@@ -1122,6 +1131,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         super.onResume()
         refreshHomeRole()
         micGranted = hasMic()
+        imeSetup = AraKeyboardSetup.state(this)
         callsGranted = hasCallPermission()
         fullScreenIntentAllowed = WakeAlert.canUseFullScreenIntent(this)
         overlayAllowed = WakeAlert.canDrawOverlays(this)
@@ -1153,6 +1163,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             page.take(this)
         }
         if (hasFocus) {
+            // Back from the keyboard picker or a permission dialog (no onResume for either).
+            imeSetup = AraKeyboardSetup.state(this)
             tryDeliverWake()
             // Back from the phone's confirmation or password dialog: the page hears the end of its request now.
             page.releaseKeyboardEvents()

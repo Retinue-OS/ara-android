@@ -342,6 +342,25 @@ export function usageAccessNote(launcher) {
     };
 }
 
+// ── Ara keyboard (the system input method) ──────────────────────────────────
+// The card's line and which buttons it shows: switch it on in Android's list,
+// then pick it; the microphone once, for dictation.
+export function imeCard(i) {
+  const s = i || {};
+  const enabled = !!s.enabled, selected = !!s.selected, mic = !!s.micGranted;
+  let line;
+  if (!enabled) line = 'Off. Switch on “Ara keyboard” in Android’s list of keyboards.';
+  else if (!selected) line = 'On, but not the keyboard in use. Choose it, or switch to it with Android’s keyboard button.';
+  else line = 'On and in use.';
+  if (enabled && !mic) line += ' Dictation needs the microphone.';
+  return {
+    line,
+    enableLabel: enabled ? 'Keyboard settings' : 'Switch on in Android',
+    showPick: enabled && !selected,
+    showMic: enabled && !mic,
+  };
+}
+
 // ── Keyboard for other devices ──────────────────────────────────────────────
 // One line for the card: off, on and waiting, or which device it types into.
 export function keyboardLine(k) {

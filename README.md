@@ -96,6 +96,7 @@ On first start there is no endpoint yet, so the page opens at a new one.
 | **Shelf** | How many minimized threads, chats and projects the dashboard's shelf keeps. For every endpoint, as above. |
 | **Home screen** | Shows whether Ara is the default home app; the button asks Android to make it so. |
 | **Split screen** | Open apps beside Ara, and keep Ara in recent apps (both off by default; see [Split screen](#split-screen)). |
+| **Ara keyboard** | Whether Ara's own system keyboard is switched on in Android and in use; buttons to Android's keyboard list, its keyboard picker and the microphone permission (see [The Ara keyboard](#the-ara-keyboard)). |
 | **Launcher bar** | Opens the bar's editor, native as the bar is: add links, web-app pages and folders, reorder, edit, remove, reset to defaults. The card also offers usage access for the tray's order (see [The tray](#the-tray)). |
 | **Updates** | Install updates automatically (off by default) and the channel: nightly builds, or releases (none yet; see [Updates](#updates)). |
 | **Health data** (with the endpoint) | Whether Health Connect data goes to the endpoint shown (off for a new endpoint) and, while it does, the last update, *Update health data now*, updating when Ara comes to the front, and how often (see [Health Connect sync](#health-connect-sync)). |
@@ -1408,11 +1409,16 @@ keyboard.
 shows a switch key of its own only where the system reports that it should
 (`shouldOfferSwitchingToNextInputMethod`).
 
-**Setting it up.** Turn on *Ara keyboard* in Android's settings (*System ›
-Keyboard › On-screen keyboard*, or *General management › Keyboard list* on
-Samsung), then pick it with the keyboard switcher. The first tap on the
-microphone asks for the microphone permission through a small screen of the
-app (an input method cannot ask itself); tap the microphone again afterwards.
+**Setting it up.** Settings › This app › **Ara keyboard** shows whether the
+keyboard is switched on in Android and whether it is the one in use, and leads
+there: *Switch on in Android* opens Android's list of on-screen keyboards
+(`ACTION_INPUT_METHOD_SETTINGS`), where Android asks to confirm with its
+standard notice that a keyboard can read what is typed; *Choose keyboard* opens
+Android's keyboard picker; *Allow microphone* asks for the permission
+dictation needs. Android lets no app switch a keyboard on by itself. The card
+also says where text goes, as above. Without the permission, the first tap on
+the keyboard's microphone asks for it through a small screen of the app (an
+input method cannot ask itself); tap the microphone again afterwards.
 
 ---
 
@@ -1456,7 +1462,8 @@ keyboard/  HidKeys, KeyLayouts, KeyPacer,          — pure: the HID descriptor 
 ime/       AraKeyboardLogic (Draft)                — pure: the draft, private fields, the keyboard's URLs,
                                                       request and reply (unit-tested)
            AraInputMethodService, AraKeyboardView,  — the system keyboard, its Compose view, its two
-           AraKeyboardClient, DraftRecorder           calls to the endpoint, the dictation take
+           AraKeyboardClient, DraftRecorder,          calls to the endpoint, the dictation take, its
+           AraKeyboardSetup                           state and Android's pages for the settings card
 health/    HealthSyncLogic, HealthRecords,          — pure: sync gating and back-off, file envelope and name,
            HealthSyncer                               rounds, records → JSON, the order of one sync (unit-tested)
            HealthSyncRuntime, HealthRoundStore      — Health Connect reads, letterbox probe and upload,

@@ -340,7 +340,7 @@
     <string name="ime_status_recording">Listening… tap stop to transcribe.</string>
     <string name="ime_status_transcribing">Transcribing…</string>
     <string name="ime_status_processing">Ara is working on the draft…</string>
-    <string name="ime_status_mic_permission">Ara needs the microphone: allow it, then tap the microphone again.</string>
+    <string name="ime_status_mic_permission">Ara needs the microphone: allow it (or in Ara\'s settings, Ara keyboard), then tap the microphone again.</string>
     <string name="ime_issue_no_endpoint">No Retinue endpoint is set up in the Ara app.</string>
     <string name="ime_issue_not_offered">This Retinue does not offer this yet (update the server).</string>
     <string name="ime_issue_sign_in">The Retinue server refused the sign-in.</string>
