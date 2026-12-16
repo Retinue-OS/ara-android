@@ -1,6 +1,5 @@
 package os.retinue.ara.ime
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,17 +46,21 @@ import os.retinue.ara.R
  */
 @Composable
 fun AraKeyboardView(state: KeyboardUiState, actions: KeyboardActions) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .navigationBarsPadding()
-            .padding(8.dp),
-    ) {
-        if (state.field == FieldKind.Private) {
-            PrivateField(state, actions)
-        } else {
-            DraftArea(state, actions)
+    // A Surface, not a bare background: it also sets the content colour
+    // (onSurface) the icon buttons and texts take. Without it they fell back
+    // to black and vanished on the dark theme's surface.
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(8.dp),
+        ) {
+            if (state.field == FieldKind.Private) {
+                PrivateField(state, actions)
+            } else {
+                DraftArea(state, actions)
+            }
         }
     }
 }
