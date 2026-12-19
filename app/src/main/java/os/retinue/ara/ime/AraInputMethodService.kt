@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.inputmethodservice.InputMethodService
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.getValue
@@ -207,8 +208,24 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             }
         }
 
+        // As a standard keyboard does: a selection is deleted as a whole;
+        // otherwise the one character (code point, so an emoji goes whole)
+        // before the cursor; with nothing before it — or a field that tells
+        // nothing, as a terminal or a chip field may — a Delete key press,
+        // which the field handles itself.
         override fun backspace() {
-            currentInputConnection?.deleteSurroundingText(1, 0)
+            val ic = currentInputConnection ?: return
+            val selected = ic.getSelectedText(0)
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText("", 1)
+                return
+            }
+            val before = ic.getTextBeforeCursor(1, 0)
+            if (before.isNullOrEmpty()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+            } else {
+                ic.deleteSurroundingTextInCodePoints(1, 0)
+            }
         }
 
         override fun switchKeyboard() {
