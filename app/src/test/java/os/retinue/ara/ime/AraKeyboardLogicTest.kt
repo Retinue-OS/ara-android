@@ -130,6 +130,8 @@ class AraKeyboardLogicTest {
         assertNull(AraKeyboardLogic.fieldContext("", 0, 0, 0))
         assertNull(AraKeyboardLogic.fieldContext("   ", 1, 1, 0))
         assertNull(AraKeyboardLogic.fieldContext("Hi", -1, -1, 0))
+        // The editor does not know the text's place: not even the selection.
+        assertNull(AraKeyboardLogic.fieldContext("Hi there", 3, 8, -1))
         // Came back full on a side: the field may hold more.
         val max = AraKeyboardLogic.MAX_DRAFT
         assertNull(AraKeyboardLogic.fieldContext("x".repeat(max), max, max, 0))

@@ -305,6 +305,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         if (now != null && now.start == target.start && now.text == target.text) return true
         // The selection may have collapsed since (the cursor moved): read the span itself.
         val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return false
+        if (around.offset < 0) return false
         val from = target.start - around.offset
         val to = target.end - around.offset
         val text = around.text.toString()
@@ -320,7 +321,8 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             return
         }
         // Read before the request: the field as the user sees it now.
-        val field = fieldContext(currentInputConnection)
+        // Never from a private field (the view offers no Process there anyway).
+        val field = if (state.field == FieldKind.Normal) fieldContext(currentInputConnection) else null
         state = state.copy(phase = KeyboardPhase.Processing, issue = null)
         val mine = ++generation
         work = scope.launch {

@@ -133,7 +133,9 @@ object AraKeyboardLogic {
      * to send.
      */
     fun fieldContext(text: String, selStart: Int, selEnd: Int, offset: Int): FieldContext? {
-        if (selStart < 0 || selEnd < selStart || selEnd > text.length) return null
+        // offset -1: the editor does not know where this text sits, so a
+        // replace could not find it again.
+        if (offset < 0 || selStart < 0 || selEnd < selStart || selEnd > text.length) return null
         if (selEnd > selStart) {
             val sel = text.substring(selStart, selEnd)
             if (sel.isBlank() || sel.length > MAX_DRAFT) return null
