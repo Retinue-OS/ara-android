@@ -3,7 +3,9 @@ package os.retinue.ara.ime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
+import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import androidx.compose.runtime.getValue
@@ -30,6 +32,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import os.retinue.ara.ui.AraTheme
 import os.retinue.ara.ui.MicPermissionActivity
+
+/** How far back ⌫ reads to find the last visible character (ZWJ sequences run long). */
+private const val GRAPHEME_WINDOW = 64
 
 /** What the keyboard is busy with, if anything. */
 enum class KeyboardPhase { Idle, Recording, Transcribing, Processing }
@@ -207,8 +212,27 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             }
         }
 
+        // As a standard keyboard does: a selection is deleted as a whole;
+        // otherwise the one visible character (grapheme cluster, so 👍🏽, 🇨🇭,
+        // 👨‍👩‍👧 or a decomposed é go whole) before the cursor; with nothing
+        // before it — or a field that tells nothing, as a terminal or a chip
+        // field may — a Delete key press, which the field handles itself.
         override fun backspace() {
-            currentInputConnection?.deleteSurroundingText(1, 0)
+            val ic = currentInputConnection ?: return
+            val selected = ic.getSelectedText(0)
+            if (!selected.isNullOrEmpty()) {
+                ic.commitText("", 1)
+                return
+            }
+            val before = ic.getTextBeforeCursor(GRAPHEME_WINDOW, 0)?.toString()
+            if (before.isNullOrEmpty()) {
+                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
+                return
+            }
+            val boundaries = BreakIterator.getCharacterInstance()
+            boundaries.setText(before)
+            val start = boundaries.preceding(before.length).coerceAtLeast(0)
+            ic.deleteSurroundingText(before.length - start, 0) // UTF-16 units
         }
 
         override fun switchKeyboard() {
