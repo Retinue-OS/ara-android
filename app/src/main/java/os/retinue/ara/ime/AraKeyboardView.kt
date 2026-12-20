@@ -161,6 +161,8 @@ private fun StatusLine(state: KeyboardUiState, actions: KeyboardActions) {
         state.phase == KeyboardPhase.Processing -> stringResource(R.string.ime_status_processing)
         state.micDenied -> stringResource(R.string.ime_status_mic_permission)
         state.issue != null -> stringResource(issueText(state.issue))
+        state.replaces?.selection == true -> stringResource(R.string.ime_status_replaces_selection)
+        state.replaces != null -> stringResource(R.string.ime_status_replaces_field)
         else -> null
     } ?: return
     Row(

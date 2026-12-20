@@ -17,7 +17,8 @@ import os.retinue.ara.net.AraHttp
 
 /** A text from the instance, or why there is none. */
 sealed interface KeyboardResult {
-    data class Text(val text: String) : KeyboardResult
+    /** [replaces]: the text replaces the field's text that was sent along (Process only). */
+    data class Text(val text: String, val replaces: Boolean = false) : KeyboardResult
     data class Issue(val issue: KeyboardIssue) : KeyboardResult
 }
 
@@ -31,10 +32,10 @@ class AraKeyboardClient(private val context: Context) {
 
     private val store = AraStore(context)
 
-    suspend fun process(draft: String): KeyboardResult = call { _, base ->
+    suspend fun process(draft: String, field: FieldContext?): KeyboardResult = call { _, base ->
         Request.Builder()
             .url(AraKeyboardLogic.processUrl(base))
-            .post(AraKeyboardLogic.processBody(draft).toRequestBody(JSON))
+            .post(AraKeyboardLogic.processBody(draft, field).toRequestBody(JSON))
             .build()
     }
 
@@ -58,9 +59,10 @@ class AraKeyboardClient(private val context: Context) {
             )
             client.newCall(build(endpoint, base)).execute().use { resp ->
                 if (!resp.isSuccessful) return@withContext KeyboardResult.Issue(AraKeyboardLogic.issueFor(resp.code))
-                val text = AraKeyboardLogic.replyText(resp.body?.string().orEmpty())
+                val body = resp.body?.string().orEmpty()
+                val text = AraKeyboardLogic.replyText(body)
                     ?: return@withContext KeyboardResult.Issue(KeyboardIssue.Failed)
-                KeyboardResult.Text(text)
+                KeyboardResult.Text(text, AraKeyboardLogic.replyReplaces(body))
             }
         } catch (e: Exception) {
             Log.w(TAG, "keyboard request to ${endpoint.hostLabel} failed: ${e.message}")

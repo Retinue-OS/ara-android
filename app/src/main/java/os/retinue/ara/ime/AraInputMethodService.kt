@@ -8,6 +8,7 @@ import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -48,6 +49,11 @@ data class KeyboardUiState(
     val micDenied: Boolean = false,
     /** The system wants the keyboard to offer its own switch key (issue #32). */
     val showSwitchKey: Boolean = false,
+    /**
+     * The field's text a Process edited (the draft was an instruction about
+     * it): Type it in replaces that text rather than inserting at the cursor.
+     */
+    val replaces: FieldContext? = null,
 )
 
 /**
@@ -56,6 +62,11 @@ data class KeyboardUiState(
  * draft — dictated, or pulled in from the field — and reworked by Ara on
  * *Process*; *Type it in* enters it into the app's field and clears the
  * draft. Sending stays the user's own tap in the app.
+ *
+ * Process sends the field's text along (the selection there, else the whole
+ * field), so the draft can be an instruction about it ("delete the last two
+ * words", "fix the typos"); when Ara says it edited that text, Type it in
+ * replaces it instead of inserting at the cursor.
  *
  * Nothing reaches the app's field before Type it in. A dictation take goes to
  * the foreground instance's `/conversations/transcribe` when the user stops
@@ -161,8 +172,12 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             val text = state.draft.text
             if (text.isEmpty()) return
             val ic = currentInputConnection ?: return
+            // The text a Process edited is selected first, so the result
+            // replaces it — only while it is still there as it was sent;
+            // otherwise the result is inserted at the cursor, overwriting nothing.
+            state.replaces?.let { target -> if (stillThere(ic, target)) ic.setSelection(target.start, target.end) }
             ic.commitText(text, 1)
-            state = state.copy(draft = state.draft.typedIn(), issue = null)
+            state = state.copy(draft = state.draft.typedIn(), issue = null, replaces = null)
         }
 
         override fun pullIn() {
@@ -188,15 +203,15 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 ic.setSelection(0, whole.length)
                 whole
             }
-            state = state.copy(draft = state.draft.pulledIn(text), issue = null)
+            state = state.copy(draft = state.draft.pulledIn(text), issue = null, replaces = null)
         }
 
         override fun clear() {
-            state = state.copy(draft = state.draft.cleared(), issue = null)
+            state = state.copy(draft = state.draft.cleared(), issue = null, replaces = null)
         }
 
         override fun undo() {
-            state = state.copy(draft = state.draft.undone(), issue = null)
+            state = state.copy(draft = state.draft.undone(), issue = null, replaces = null)
         }
 
         override fun enter() {
@@ -300,6 +315,28 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         }
     }
 
+    /** The field's text to send with a Process: the selection, else the whole field read in full. */
+    private fun fieldContext(ic: InputConnection?): FieldContext? {
+        val around = ic?.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return null
+        return AraKeyboardLogic.fieldContext(
+            around.text.toString(), around.selectionStart, around.selectionEnd, around.offset,
+        )
+    }
+
+    /** Whether the field still holds [target]'s text where it was sent from. */
+    private fun stillThere(ic: InputConnection, target: FieldContext): Boolean {
+        val now = if (target.selection) fieldContext(ic)?.takeIf { it.selection } else fieldContext(ic)
+        if (now != null && now.start == target.start && now.text == target.text) return true
+        // The selection may have collapsed since (the cursor moved): read the span itself.
+        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return false
+        if (around.offset < 0) return false
+        val from = target.start - around.offset
+        val to = target.end - around.offset
+        val text = around.text.toString()
+        return from >= 0 && to <= text.length && text.substring(from, to) == target.text &&
+            (target.selection || text.length == target.text.length && around.offset == 0)
+    }
+
     private fun runProcess() {
         val draft = state.draft.text.trim()
         if (draft.isEmpty() || state.phase != KeyboardPhase.Idle) return
@@ -307,14 +344,20 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             state = state.copy(issue = KeyboardIssue.TooLong)
             return
         }
+        // Read before the request: the field as the user sees it now.
+        // Never from a private field (the view offers no Process there anyway).
+        val field = if (state.field == FieldKind.Normal) fieldContext(currentInputConnection) else null
         state = state.copy(phase = KeyboardPhase.Processing, issue = null)
         val mine = ++generation
         work = scope.launch {
             try {
-                val r = client.process(draft)
+                val r = client.process(draft, field)
                 if (mine == generation) {
                     state = when (r) {
-                        is KeyboardResult.Text -> state.copy(draft = state.draft.processed(r.text))
+                        is KeyboardResult.Text -> state.copy(
+                            draft = state.draft.processed(r.text),
+                            replaces = if (r.replaces) field else null,
+                        )
                         is KeyboardResult.Issue -> state.copy(issue = r.issue)
                     }
                 }

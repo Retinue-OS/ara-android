@@ -325,7 +325,7 @@
 
     <!-- The Ara keyboard (ime/AraInputMethodService, issue #32). -->
     <string name="ime_name">Ara keyboard</string>
-    <string name="ime_draft_placeholder">Dictate, or pull in the field\'s text, then Process or Type it in</string>
+    <string name="ime_draft_placeholder">Dictate or write, then Type it in — or tell Ara what to do with the field\'s text (\"fix the typos\") and Process</string>
     <string name="ime_process">Process</string>
     <string name="ime_type_in">Type it in</string>
     <string name="ime_mic">Dictate</string>
@@ -340,6 +340,8 @@
     <string name="ime_status_recording">Listening… tap stop to transcribe.</string>
     <string name="ime_status_transcribing">Transcribing…</string>
     <string name="ime_status_processing">Ara is working on the draft…</string>
+    <string name="ime_status_replaces_field">Type it in replaces the field\'s text with this.</string>
+    <string name="ime_status_replaces_selection">Type it in replaces the selected text with this.</string>
     <string name="ime_status_mic_permission">Ara needs the microphone: allow it (or in Ara\'s settings, Ara keyboard), then tap the microphone again.</string>
     <string name="ime_issue_no_endpoint">No Retinue endpoint is set up in the Ara app.</string>
     <string name="ime_issue_not_offered">This Retinue does not offer this yet (update the server).</string>
