@@ -45,6 +45,13 @@ data class Draft(val text: String = "", val undo: String? = null) {
     fun undone(): Draft = undo?.let { Draft(it) } ?: this
 }
 
+/**
+ * The text of the app's field that goes along with a Process, so the draft can
+ * be an instruction about it: [text] spans [start]..[end] of the field, either
+ * the user's selection there or the whole field ([selection] false).
+ */
+data class FieldContext(val text: String, val start: Int, val end: Int, val selection: Boolean)
+
 /** What the keyboard may do in the field it was opened for. */
 enum class FieldKind {
     /** Draft, microphone, Process. */
@@ -108,8 +115,40 @@ object AraKeyboardLogic {
      */
     fun transcribeUrl(base: String): String = "${base.trimEnd('/')}/conversations/transcribe"
 
-    fun processBody(draft: String): String =
-        JsonObject(mapOf("text" to JsonPrimitive(draft))).toString()
+    fun processBody(draft: String, field: FieldContext? = null): String {
+        val body = mutableMapOf<String, JsonPrimitive>("text" to JsonPrimitive(draft))
+        if (field != null) {
+            body["field"] = JsonPrimitive(field.text)
+            body["field_scope"] = JsonPrimitive(if (field.selection) "selection" else "all")
+        }
+        return JsonObject(body).toString()
+    }
+
+    /**
+     * What goes along with a Process, from the app's text around the cursor
+     * (InputConnection.getSurroundingText asked for [MAX_DRAFT] on each side):
+     * the selection when there is one, else the whole field — but only a
+     * field read in full ([offset] 0, and [wholeField]), since a "replace"
+     * would otherwise overwrite text the model never saw. Null for nothing
+     * to send.
+     */
+    fun fieldContext(text: String, selStart: Int, selEnd: Int, offset: Int): FieldContext? {
+        if (selStart < 0 || selEnd < selStart || selEnd > text.length) return null
+        if (selEnd > selStart) {
+            val sel = text.substring(selStart, selEnd)
+            if (sel.isBlank() || sel.length > MAX_DRAFT) return null
+            return FieldContext(sel, offset + selStart, offset + selEnd, selection = true)
+        }
+        if (offset != 0) return null
+        val whole = wholeField(text.substring(0, selStart), text.substring(selEnd)) ?: return null
+        if (whole.isBlank()) return null
+        return FieldContext(whole, 0, whole.length, selection = false)
+    }
+
+    /** Whether a Process reply asks for the field's text to be replaced ({"mode": "replace"}). */
+    fun replyReplaces(body: String): Boolean = runCatching {
+        json.parseToJsonElement(body).jsonObject["mode"]?.jsonPrimitive?.contentOrNull == "replace"
+    }.getOrDefault(false)
 
     /** The `text` of a JSON reply ({"text": …}); null when there is none. */
     fun replyText(body: String): String? = runCatching {

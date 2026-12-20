@@ -3,7 +3,9 @@ package os.retinue.ara.ime
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Test
 
 class AraKeyboardLogicTest {
@@ -99,5 +101,37 @@ class AraKeyboardLogicTest {
         // Read in full, but longer than a draft may be.
         assertNull(AraKeyboardLogic.wholeField("x".repeat(max - 1), "yy"))
         assertEquals(max, AraKeyboardLogic.wholeField("x".repeat(max - 1), "y")!!.length)
+    }
+
+    @Test
+    fun processSendsTheFieldAndReadsTheMode() {
+        assertEquals(
+            """{"text":"delete the last two words","field":"Hi there asdf","field_scope":"all"}""",
+            AraKeyboardLogic.processBody("delete the last two words", FieldContext("Hi there asdf", 0, 13, false)),
+        )
+        assertEquals(
+            """{"text":"x","field":"there","field_scope":"selection"}""",
+            AraKeyboardLogic.processBody("x", FieldContext("there", 3, 8, true)),
+        )
+        assertTrue(AraKeyboardLogic.replyReplaces("""{"text":"Hi there","mode":"replace"}"""))
+        assertFalse(AraKeyboardLogic.replyReplaces("""{"text":"Hi","mode":"insert"}"""))
+        assertFalse(AraKeyboardLogic.replyReplaces("""{"text":"Hi"}"""), "an older server inserts")
+        assertFalse(AraKeyboardLogic.replyReplaces("nope"))
+    }
+
+    @Test
+    fun theFieldGoesAlongOnlyWhenReadInFull() {
+        // The selection, with its place in the field.
+        assertEquals(FieldContext("there", 13, 18, true), AraKeyboardLogic.fieldContext("Hi there", 3, 8, 10))
+        // No selection: the whole field, cursor anywhere.
+        assertEquals(FieldContext("Hi there", 0, 8, false), AraKeyboardLogic.fieldContext("Hi there", 2, 2, 0))
+        // Not read from its start, empty, blank or nonsense: nothing.
+        assertNull(AraKeyboardLogic.fieldContext("Hi there", 2, 2, 5))
+        assertNull(AraKeyboardLogic.fieldContext("", 0, 0, 0))
+        assertNull(AraKeyboardLogic.fieldContext("   ", 1, 1, 0))
+        assertNull(AraKeyboardLogic.fieldContext("Hi", -1, -1, 0))
+        // Came back full on a side: the field may hold more.
+        val max = AraKeyboardLogic.MAX_DRAFT
+        assertNull(AraKeyboardLogic.fieldContext("x".repeat(max), max, max, 0))
     }
 }
