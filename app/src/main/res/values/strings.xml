@@ -331,6 +331,8 @@
     <string name="ime_mic">Dictate</string>
     <string name="ime_mic_stop">Stop and transcribe</string>
     <string name="ime_pull_in">Pull in the field\'s text</string>
+    <string name="ime_paste">Paste into the draft</string>
+    <string name="ime_paste_field">Paste</string>
     <string name="ime_clear">Clear the draft</string>
     <string name="ime_undo">Undo</string>
     <string name="ime_backspace">Delete in the field</string>
@@ -351,4 +353,5 @@
     <string name="ime_issue_busy">Ara is busy with other drafts; try again in a moment.</string>
     <string name="ime_issue_unavailable">Retinue could not be reached; the draft is unchanged.</string>
     <string name="ime_issue_failed">That did not work; the draft is unchanged.</string>
+    <string name="ime_issue_clipboard_empty">The clipboard holds no text.</string>
 </resources>

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
@@ -40,9 +41,10 @@ import os.retinue.ara.R
 
 /**
  * The keyboard's view (issue #32): the draft area taking most of the space,
- * the input buttons on its right (for now the microphone; Dasher and the
- * conventional keyboard come in later steps), and Process and Type it in
- * below it. In a private field only a notice and the switch key.
+ * the input buttons on its right (the microphone, pull in, paste; Dasher and
+ * the conventional keyboard come in later steps), and Process and Type it in
+ * below it. In a private field only a notice and the switch key; in the Ara
+ * app's own fields a narrow row (switch, paste, ⌫, ↵).
  */
 @Composable
 fun AraKeyboardView(state: KeyboardUiState, actions: KeyboardActions) {
@@ -56,10 +58,10 @@ fun AraKeyboardView(state: KeyboardUiState, actions: KeyboardActions) {
                 .navigationBarsPadding()
                 .padding(8.dp),
         ) {
-            if (state.field == FieldKind.Private) {
-                PrivateField(state, actions)
-            } else {
-                DraftArea(state, actions)
+            when (state.field) {
+                FieldKind.Private -> PrivateField(state, actions)
+                FieldKind.Narrow -> NarrowRow(state, actions)
+                FieldKind.Normal -> DraftArea(state, actions)
             }
         }
     }
@@ -85,10 +87,40 @@ private fun PrivateField(state: KeyboardUiState, actions: KeyboardActions) {
     }
 }
 
+/**
+ * In the Ara app's own fields: one row of keys acting on the field — the
+ * dashboard there has its own dictation and Ara, so no draft and no Process.
+ */
+@Composable
+private fun NarrowRow(state: KeyboardUiState, actions: KeyboardActions) {
+    if (state.issue != null) StatusLine(state, actions)
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        if (state.showSwitchKey) {
+            IconButton(onClick = actions::switchKeyboard) {
+                Icon(Icons.Filled.Keyboard, contentDescription = stringResource(R.string.ime_switch_keyboard))
+            }
+        }
+        IconButton(onClick = actions::paste) {
+            Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(R.string.ime_paste_field))
+        }
+        IconButton(onClick = actions::backspace) {
+            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = stringResource(R.string.ime_backspace))
+        }
+        IconButton(onClick = actions::enter) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = stringResource(R.string.ime_enter))
+        }
+    }
+}
+
 @Composable
 private fun DraftArea(state: KeyboardUiState, actions: KeyboardActions) {
     val busy = state.phase != KeyboardPhase.Idle && state.phase != KeyboardPhase.Recording
-    Row(Modifier.fillMaxWidth().height(200.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Four controls on the right: microphone, pull in, paste, clear/undo.
+    Row(Modifier.fillMaxWidth().height(216.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = state.draft.text,
             onValueChange = actions::edit,
@@ -111,6 +143,9 @@ private fun DraftArea(state: KeyboardUiState, actions: KeyboardActions) {
             }
             IconButton(onClick = actions::pullIn, enabled = !busy && !recording) {
                 Icon(Icons.Filled.Download, contentDescription = stringResource(R.string.ime_pull_in))
+            }
+            IconButton(onClick = actions::paste, enabled = !busy && !recording) {
+                Icon(Icons.Filled.ContentPaste, contentDescription = stringResource(R.string.ime_paste))
             }
             if (state.draft.undo != null) {
                 IconButton(onClick = actions::undo, enabled = !busy) {
@@ -195,4 +230,5 @@ private fun issueText(issue: KeyboardIssue): Int = when (issue) {
     KeyboardIssue.Busy -> R.string.ime_issue_busy
     KeyboardIssue.Unavailable -> R.string.ime_issue_unavailable
     KeyboardIssue.Failed -> R.string.ime_issue_failed
+    KeyboardIssue.ClipboardEmpty -> R.string.ime_issue_clipboard_empty
 }
