@@ -3,6 +3,7 @@ package os.retinue.ara.ime
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -33,6 +34,9 @@ data class Draft(val text: String = "", val undo: String? = null) {
     /** Ara's reply replaces the draft; the draft it replaced can be had back. */
     fun processed(result: String): Draft = Draft(result, undo = text)
 
+    /** The clipboard's text appended as it is (no space added: it may be part of a word). */
+    fun pasted(clip: String): Draft = if (clip.isEmpty()) this else Draft(text + clip, undo = text)
+
     /** The field's text loaded into the draft; the draft it replaced can be had back. */
     fun pulledIn(field: String): Draft = Draft(field, undo = text.takeIf { it.isNotEmpty() })
 
@@ -52,10 +56,25 @@ data class Draft(val text: String = "", val undo: String? = null) {
  */
 data class FieldContext(val text: String, val start: Int, val end: Int, val selection: Boolean)
 
+/**
+ * Where the text goes, as Android tells the keyboard (EditorInfo): sent with a
+ * Process so Ara writes for that place — a calendar title, a chat message, a
+ * search. [app] is the label the phone shows for [pkg]; [hint] the field's
+ * label or placeholder; [kind] a word for the field's input type.
+ */
+data class FieldTarget(val pkg: String, val app: String?, val hint: String?, val kind: String?)
+
 /** What the keyboard may do in the field it was opened for. */
 enum class FieldKind {
     /** Draft, microphone, Process. */
     Normal,
+
+    /**
+     * A field of the Ara app itself, whose web app has its own dictation and
+     * Ara: the draft, microphone and Process would be redundant, so only a
+     * narrow row — paste, ⌫, ↵ and the switch key.
+     */
+    Narrow,
 
     /**
      * A password field, or one whose app asks keyboards not to learn: no
@@ -65,7 +84,7 @@ enum class FieldKind {
 }
 
 /** Why a request to the instance did not give a text. */
-enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, FieldTooLong, Busy, Unavailable, Failed }
+enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, FieldTooLong, Busy, Unavailable, Failed, ClipboardEmpty }
 
 /** The pure rules of the Ara keyboard (the system input method, see AraInputMethodService). */
 object AraKeyboardLogic {
@@ -78,7 +97,18 @@ object AraKeyboardLogic {
 
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun fieldKind(inputType: Int, imeOptions: Int): FieldKind {
+    /**
+     * What the keyboard may do in a field: Private wins (a password field in
+     * the Ara app stays private), then a field of the Ara app itself
+     * ([ownPackage]) is Narrow.
+     */
+    fun fieldKind(inputType: Int, imeOptions: Int, pkg: String? = null, ownPackage: String? = null): FieldKind {
+        val kind = privacy(inputType, imeOptions)
+        if (kind == FieldKind.Private) return kind
+        return if (pkg != null && pkg == ownPackage) FieldKind.Narrow else kind
+    }
+
+    private fun privacy(inputType: Int, imeOptions: Int): FieldKind {
         if (imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return FieldKind.Private
         val cls = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
@@ -91,6 +121,38 @@ object AraKeyboardLogic {
         }
         return if (password) FieldKind.Private else FieldKind.Normal
     }
+
+    /** At most this many characters of each [FieldTarget] member are sent. */
+    const val MAX_TARGET = 200
+
+    /** A word for a field's input type, for the model: what kind of text belongs there. */
+    fun inputKind(inputType: Int): String? {
+        val cls = inputType and InputType.TYPE_MASK_CLASS
+        val variation = inputType and InputType.TYPE_MASK_VARIATION
+        return when (cls) {
+            InputType.TYPE_CLASS_NUMBER -> "number"
+            InputType.TYPE_CLASS_PHONE -> "phone number"
+            InputType.TYPE_CLASS_DATETIME -> "date or time"
+            InputType.TYPE_CLASS_TEXT -> when (variation) {
+                InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS -> "e-mail address"
+                InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT -> "e-mail subject"
+                InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE -> "short message"
+                InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE -> "message"
+                InputType.TYPE_TEXT_VARIATION_PERSON_NAME -> "person's name"
+                InputType.TYPE_TEXT_VARIATION_POSTAL_ADDRESS -> "postal address"
+                InputType.TYPE_TEXT_VARIATION_URI -> "web address"
+                InputType.TYPE_TEXT_VARIATION_FILTER -> "search"
+                else -> if (inputType and InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0) "multi-line text" else "text"
+            }
+            else -> null
+        }
+    }
+
+    /** A short single-line value, or null for nothing worth sending. */
+    fun clip(value: CharSequence?): String? =
+        value?.toString()?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.joinToString(" ")
+            ?.take(MAX_TARGET)?.takeIf { it.isNotEmpty() }
 
     /**
      * The field's text to pull in, from what the app returned around the
@@ -115,11 +177,18 @@ object AraKeyboardLogic {
      */
     fun transcribeUrl(base: String): String = "${base.trimEnd('/')}/conversations/transcribe"
 
-    fun processBody(draft: String, field: FieldContext? = null): String {
-        val body = mutableMapOf<String, JsonPrimitive>("text" to JsonPrimitive(draft))
+    fun processBody(draft: String, field: FieldContext? = null, target: FieldTarget? = null): String {
+        val body = mutableMapOf<String, JsonElement>("text" to JsonPrimitive(draft))
         if (field != null) {
             body["field"] = JsonPrimitive(field.text)
             body["field_scope"] = JsonPrimitive(if (field.selection) "selection" else "all")
+        }
+        if (target != null) {
+            val t = mutableMapOf<String, JsonElement>("package" to JsonPrimitive(target.pkg.take(MAX_TARGET)))
+            clip(target.app)?.let { t["app"] = JsonPrimitive(it) }
+            clip(target.hint)?.let { t["field_hint"] = JsonPrimitive(it) }
+            target.kind?.let { t["field_kind"] = JsonPrimitive(it) }
+            body["target"] = JsonObject(t)
         }
         return JsonObject(body).toString()
     }

@@ -136,4 +136,52 @@ class AraKeyboardLogicTest {
         val max = AraKeyboardLogic.MAX_DRAFT
         assertNull(AraKeyboardLogic.fieldContext("x".repeat(max), max, max, 0))
     }
+
+    @Test
+    fun theAraAppItselfGetsTheNarrowRow() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertEquals(FieldKind.Narrow, AraKeyboardLogic.fieldKind(text, 0, "os.retinue.ara", "os.retinue.ara"))
+        assertEquals(FieldKind.Normal, AraKeyboardLogic.fieldKind(text, 0, "com.example.chat", "os.retinue.ara"))
+        assertEquals(FieldKind.Normal, AraKeyboardLogic.fieldKind(text, 0, null, "os.retinue.ara"))
+        // A password field stays private, even in the Ara app.
+        assertEquals(
+            FieldKind.Private,
+            AraKeyboardLogic.fieldKind(text or InputType.TYPE_TEXT_VARIATION_PASSWORD, 0, "os.retinue.ara", "os.retinue.ara"),
+        )
+    }
+
+    @Test
+    fun processSaysWhereTheTextGoes() {
+        val target = FieldTarget("com.example.calendar", "Calendar", "  Title\n", "text")
+        assertEquals(
+            """{"text":"x","target":{"package":"com.example.calendar","app":"Calendar","field_hint":"Title","field_kind":"text"}}""",
+            AraKeyboardLogic.processBody("x", null, target),
+        )
+        // Only what is known goes along; long labels are cut.
+        assertEquals(
+            """{"text":"x","target":{"package":"p"}}""",
+            AraKeyboardLogic.processBody("x", null, FieldTarget("p", null, " ", null)),
+        )
+        assertEquals(AraKeyboardLogic.MAX_TARGET, AraKeyboardLogic.clip("y".repeat(500))!!.length)
+    }
+
+    @Test
+    fun inputTypesHaveAWord() {
+        val text = InputType.TYPE_CLASS_TEXT
+        assertEquals("text", AraKeyboardLogic.inputKind(text))
+        assertEquals("multi-line text", AraKeyboardLogic.inputKind(text or InputType.TYPE_TEXT_FLAG_MULTI_LINE))
+        assertEquals("e-mail subject", AraKeyboardLogic.inputKind(text or InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT))
+        assertEquals("short message", AraKeyboardLogic.inputKind(text or InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE))
+        assertEquals("search", AraKeyboardLogic.inputKind(text or InputType.TYPE_TEXT_VARIATION_FILTER))
+        assertEquals("phone number", AraKeyboardLogic.inputKind(InputType.TYPE_CLASS_PHONE))
+        assertNull(AraKeyboardLogic.inputKind(InputType.TYPE_NULL))
+    }
+
+    @Test
+    fun pasteAppendsAndCanBeUndone() {
+        val pasted = Draft("Hello ").pasted("world")
+        assertEquals("Hello world", pasted.text)
+        assertEquals("Hello ", pasted.undone().text)
+        assertEquals(Draft("a"), Draft("a").pasted(""))
+    }
 }
