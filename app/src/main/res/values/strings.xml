@@ -351,4 +351,7 @@
     <string name="ime_issue_busy">Ara is busy with other drafts; try again in a moment.</string>
     <string name="ime_issue_unavailable">Retinue could not be reached; the draft is unchanged.</string>
     <string name="ime_issue_failed">That did not work; the draft is unchanged.</string>
+    <string name="speech_channel">Reading aloud</string>
+    <string name="speech_notification_title">Ara is reading aloud</string>
+    <string name="speech_stop">Stop</string>
 </resources>

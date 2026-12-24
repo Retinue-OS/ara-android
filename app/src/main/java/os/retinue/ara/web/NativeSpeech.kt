@@ -1,15 +1,25 @@
 package os.retinue.ara.web
 
+import android.Manifest
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.NotificationChannelCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import java.util.Locale
+import os.retinue.ara.R
 import os.retinue.ara.shell.ShellMessages
 import os.retinue.ara.shell.ShellVoice
 import os.retinue.ara.shell.WebMessage
@@ -18,8 +28,14 @@ import os.retinue.ara.shell.WebMessage
  * Android TextToSpeech behind the page's `speechSynthesis` stand-in (see
  * assets/retinue-shell.js). The page keeps the queue and hands over one
  * utterance at a time; this side speaks it and reports start / boundary / end /
- * error by utterance id. Stops are not reported: the page has already decided
- * what a cancel or pause means for the utterance.
+ * error by utterance id. Stops the page asked for are not reported: it has
+ * already decided what a cancel or pause means for the utterance.
+ *
+ * Stops from outside the page are reported as an `interrupted` error, which
+ * the web Reader takes as a pause with its place kept: another app taking the
+ * audio (an incoming call, a video, a voice assistant), and the Stop action of
+ * the notification shown while it speaks, so the voice can be silenced from
+ * the notification shade or the lock screen without going back to the app.
  *
  * [emit] runs a script in the page; it is always called on the main thread.
  */
@@ -29,6 +45,12 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var focusRequest: AudioFocusRequest? = null
+    private val notifications = NotificationManagerCompat.from(appContext)
+    private var notificationShown = false
+    private val hideNotification = Runnable { cancelNotification() }
+
+    /** When an outside stop fell between two of the page's utterances (see [interrupt]). */
+    private var gapInterruptAt = 0L
 
     private var ready = false
     private var failed = false
@@ -82,14 +104,31 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
         tts.setSpeechRate(m.rate)
         tts.setPitch(if (m.pitch <= 0f) 1f else m.pitch)
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, m.volume) }
+        if (gapInterruptAt != 0L) {
+            val recent = SystemClock.uptimeMillis() - gapInterruptAt < HIDE_DELAY_MS
+            gapInterruptAt = 0L
+            if (recent) {
+                // Stopped from outside just before this piece arrived: it is the
+                // next piece of what the user stopped, not a new request.
+                emit(ShellMessages.speechError(m.id, "interrupted"))
+                return
+            }
+        }
         currentId = m.id
-        requestFocus()
+        if (!requestFocus()) {
+            // A call is ringing or in progress: do not talk over it.
+            currentId = -1
+            emit(ShellMessages.speechError(m.id, "interrupted"))
+            return
+        }
         val result = tts.speak(m.text, TextToSpeech.QUEUE_FLUSH, params, m.id.toString())
         if (result != TextToSpeech.SUCCESS) {
             currentId = -1
             abandonFocus()
             emit(ShellMessages.speechError(m.id, "synthesis-failed"))
+            return
         }
+        showNotification()
     }
 
     private fun applyVoice(m: WebMessage.Speak) {
@@ -107,10 +146,30 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
     }
 
     private fun stop() {
+        gapInterruptAt = 0L
         currentId = -1
         pendingSpeak = null
         if (ready) tts.stop()
         abandonFocus()
+        scheduleHideNotification()
+    }
+
+    /**
+     * Stop from outside the page (the audio taken by another app, the
+     * notification's Stop): silence the engine and tell the page the
+     * utterance was interrupted, so its Reader pauses where it is.
+     */
+    fun interrupt() {
+        val id = currentId
+        val pending = pendingSpeak
+        // Between two pieces (one ended, the page's next is still on its way)
+        // there is nothing to stop yet: refuse the piece that follows.
+        val inGap = id < 0 && pending == null && notificationShown
+        stop()
+        cancelNotification()
+        if (inGap) gapInterruptAt = SystemClock.uptimeMillis()
+        if (id >= 0) emit(ShellMessages.speechError(id, "interrupted"))
+        pending?.let { emit(ShellMessages.speechError(it.id, "interrupted")) }
     }
 
     private fun sendVoices() {
@@ -143,6 +202,8 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
         runCatching { tts.stop() }
         runCatching { tts.shutdown() }
         abandonFocus()
+        cancelNotification()
+        if (active === this) active = null
     }
 
     // Progress callbacks arrive on a binder thread; hop to main and drop the
@@ -174,6 +235,7 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
             if (finished) {
                 currentId = -1
                 abandonFocus()
+                scheduleHideNotification()
             }
             emit(script(id))
         }
@@ -193,17 +255,91 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
 
-    private fun requestFocus() {
-        if (focusRequest != null) return
+    // Losing the focus (a call ringing, another app starting to play) stops
+    // the voice. A loss that only asks us to duck (a navigation prompt, a
+    // notification sound) is ignored: nothing ducks the engine's speech, so the
+    // other sound plays over it briefly, as before this listener existed.
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
+                main.post { if (currentId >= 0 || pendingSpeak != null) interrupt() }
+            else -> Unit
+        }
+    }
+
+    /** False when the focus is refused (a call is under way). */
+    private fun requestFocus(): Boolean {
+        if (focusRequest != null) return true
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(attributes)
+            .setOnAudioFocusChangeListener(focusListener, main)
             .build()
+        if (audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_FAILED) return false
         focusRequest = request
-        audioManager.requestAudioFocus(request)
+        return true
     }
 
     private fun abandonFocus() {
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
         focusRequest = null
+    }
+
+    // ---- the notification while speaking ----------------------------------------
+    //
+    // Shown from the first utterance and kept across the short gaps between
+    // the Reader's pieces; hidden a moment after the last one ends or a stop.
+
+    private fun showNotification() {
+        active = this
+        main.removeCallbacks(hideNotification)
+        if (notificationShown) return
+        if (appContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        notifications.createNotificationChannel(
+            NotificationChannelCompat.Builder(CHANNEL, NotificationManager.IMPORTANCE_LOW)
+                .setName(appContext.getString(R.string.speech_channel)).build(),
+        )
+        val stop = PendingIntent.getBroadcast(
+            appContext, 0,
+            Intent(appContext, SpeechStopReceiver::class.java).setAction(SpeechStopReceiver.ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val open = appContext.packageManager.getLaunchIntentForPackage(appContext.packageName)?.let {
+            PendingIntent.getActivity(appContext, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
+        val notification = NotificationCompat.Builder(appContext, CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_ara)
+            .setContentTitle(appContext.getString(R.string.speech_notification_title))
+            .setOngoing(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(open)
+            .setDeleteIntent(stop)
+            .addAction(0, appContext.getString(R.string.speech_stop), stop)
+            .build()
+        runCatching { notifications.notify(NOTIFICATION_ID, notification) }
+            .onSuccess { notificationShown = true }
+    }
+
+    private fun scheduleHideNotification() {
+        main.removeCallbacks(hideNotification)
+        if (notificationShown) main.postDelayed(hideNotification, HIDE_DELAY_MS)
+    }
+
+    private fun cancelNotification() {
+        main.removeCallbacks(hideNotification)
+        if (!notificationShown) return
+        notificationShown = false
+        runCatching { notifications.cancel(NOTIFICATION_ID) }
+    }
+
+    companion object {
+        private const val CHANNEL = "read-aloud"
+        const val NOTIFICATION_ID = 0x5EAD
+        private const val HIDE_DELAY_MS = 2_000L
+
+        /** The instance speaking now, for the notification's Stop (main thread only). */
+        var active: NativeSpeech? = null
+            private set
     }
 }
