@@ -12,6 +12,7 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationChannelCompat
@@ -47,6 +48,9 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
     private val notifications = NotificationManagerCompat.from(appContext)
     private var notificationShown = false
     private val hideNotification = Runnable { cancelNotification() }
+
+    /** When an outside stop fell between two of the page's utterances (see [interrupt]). */
+    private var gapInterruptAt = 0L
 
     private var ready = false
     private var failed = false
@@ -100,6 +104,16 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
         tts.setSpeechRate(m.rate)
         tts.setPitch(if (m.pitch <= 0f) 1f else m.pitch)
         val params = Bundle().apply { putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, m.volume) }
+        if (gapInterruptAt != 0L) {
+            val recent = SystemClock.uptimeMillis() - gapInterruptAt < HIDE_DELAY_MS
+            gapInterruptAt = 0L
+            if (recent) {
+                // Stopped from outside just before this piece arrived: it is the
+                // next piece of what the user stopped, not a new request.
+                emit(ShellMessages.speechError(m.id, "interrupted"))
+                return
+            }
+        }
         currentId = m.id
         if (!requestFocus()) {
             // A call is ringing or in progress: do not talk over it.
@@ -132,6 +146,7 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
     }
 
     private fun stop() {
+        gapInterruptAt = 0L
         currentId = -1
         pendingSpeak = null
         if (ready) tts.stop()
@@ -147,8 +162,12 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
     fun interrupt() {
         val id = currentId
         val pending = pendingSpeak
+        // Between two pieces (one ended, the page's next is still on its way)
+        // there is nothing to stop yet: refuse the piece that follows.
+        val inGap = id < 0 && pending == null && notificationShown
         stop()
         cancelNotification()
+        if (inGap) gapInterruptAt = SystemClock.uptimeMillis()
         if (id >= 0) emit(ShellMessages.speechError(id, "interrupted"))
         pending?.let { emit(ShellMessages.speechError(it.id, "interrupted")) }
     }
@@ -237,7 +256,9 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
         .build()
 
     // Losing the focus (a call ringing, another app starting to play) stops
-    // the voice; a loss that lets us duck is left to the system.
+    // the voice. A loss that only asks us to duck (a navigation prompt, a
+    // notification sound) is ignored: nothing ducks the engine's speech, so the
+    // other sound plays over it briefly, as before this listener existed.
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT ->
@@ -314,7 +335,7 @@ class NativeSpeech(context: Context, private val emit: (String) -> Unit) {
 
     companion object {
         private const val CHANNEL = "read-aloud"
-        private const val NOTIFICATION_ID = 0x5EAD
+        const val NOTIFICATION_ID = 0x5EAD
         private const val HIDE_DELAY_MS = 2_000L
 
         /** The instance speaking now, for the notification's Stop (main thread only). */

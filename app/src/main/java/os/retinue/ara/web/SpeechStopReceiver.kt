@@ -3,6 +3,7 @@ package os.retinue.ara.web
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.app.NotificationManagerCompat
 
 /**
  * The Stop action (and the swipe-away) of the notification shown while the
@@ -15,6 +16,10 @@ class SpeechStopReceiver : BroadcastReceiver() {
         if (intent.action != ACTION_STOP) return
         // Broadcasts are delivered on the main thread, as NativeSpeech requires.
         NativeSpeech.active?.interrupt()
+        // A notification left over from a process that died while speaking has
+        // no instance behind it; it is ongoing, so remove it here (a second
+        // cancel after interrupt() is harmless).
+        NotificationManagerCompat.from(context).cancel(NativeSpeech.NOTIFICATION_ID)
     }
 
     companion object {
