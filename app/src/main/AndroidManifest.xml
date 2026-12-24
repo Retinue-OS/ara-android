@@ -317,6 +317,12 @@
             android:name=".update.UpdateReceiver"
             android:exported="false" />
 
+        <!-- The Stop action of the notification shown while the app reads
+             aloud (through a PendingIntent of Ara's own, so not exported). -->
+        <receiver
+            android:name=".web.SpeechStopReceiver"
+            android:exported="false" />
+
         <!-- Chamber-app reminders: the alarms, the notification's In 15 min
              and Skip today, the periodic refresh, and re-arming after a
              reboot or an update. Not exported: no other app can fire, snooze
