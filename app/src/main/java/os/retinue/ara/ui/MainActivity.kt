@@ -819,13 +819,14 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     /**
      * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
-     * a strip at the top asks whether the wake was right, with Right, Wrong
-     * and Discard. It asks about the oldest clip first and says how many more
+     * a strip at the top asks whether the wake was right, with Play (to hear
+     * the clip first), Right, Wrong and Discard. It asks about the oldest clip first and says how many more
      * wait. It sits below the status bar, over the page and the app's own pages.
      */
     @Composable
     private fun BoxScope.WakeTeachStrip() {
         val clips by WakeClips.clips.collectAsStateWithLifecycle()
+        val playing by WakeClips.playing.collectAsStateWithLifecycle()
         val clip = clips.firstOrNull() ?: return
         val time = remember(clip.heardAtWall) {
             java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
@@ -854,6 +855,12 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val accent = MaterialTheme.colorScheme.inversePrimary
+                    TextButton(onClick = { WakeClips.togglePlay(clip.id) }) {
+                        Text(
+                            stringResource(if (playing == clip.id) R.string.wake_teach_stop else R.string.wake_teach_play),
+                            color = accent,
+                        )
+                    }
                     TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Right) }) {
                         Text(stringResource(R.string.wake_teach_right), color = accent)
                     }

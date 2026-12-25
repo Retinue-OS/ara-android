@@ -1,6 +1,8 @@
 package os.retinue.ara.wake
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -24,7 +26,7 @@ import java.util.concurrent.TimeUnit
 /**
  * The clips of "Teach wake word" (see [WakeTeachLogic]): each wake's audio,
  * kept in the app's cache for [WakeTeachLogic.KEEP_MS] while the user decides.
- * Right or Wrong uploads it to the generator project with the client
+ * It can be played first; Right or Wrong uploads it to the generator project with the client
  * certificate of the endpoint shown, and deletes it once the generator has it;
  * Discard deletes it at once; unanswered, it is deleted when its time is up.
  * Nothing is uploaded without a tap. Main thread, except the upload.
@@ -64,6 +66,44 @@ object WakeClips {
     val clips: StateFlow<List<Clip>> = _clips.asStateFlow()
 
     private val expire = Runnable { prune() }
+
+    private var player: MediaPlayer? = null
+    private val _playing = MutableStateFlow<String?>(null)
+
+    /** The clip being played (its id), or null. */
+    val playing: StateFlow<String?> = _playing.asStateFlow()
+
+    /** Play clip [id], or stop it when it is the one playing. */
+    fun togglePlay(id: String) = onMain {
+        if (_playing.value == id) return@onMain stopPlaying()
+        stopPlaying()
+        val clip = _clips.value.firstOrNull { it.id == id } ?: return@onMain
+        try {
+            player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build(),
+                )
+                setDataSource(clip.file.path)
+                setOnCompletionListener { stopPlaying() }
+                setOnErrorListener { _, _, _ -> stopPlaying(); true }
+                prepare()
+                start()
+            }
+            _playing.value = id
+        } catch (e: Exception) {
+            Log.w(TAG, "could not play the clip", e)
+            stopPlaying()
+        }
+    }
+
+    private fun stopPlaying() {
+        player?.let { runCatching { it.stop() }; it.release() }
+        player = null
+        _playing.value = null
+    }
 
     fun init(context: Context) {
         app = context.applicationContext
@@ -140,11 +180,13 @@ object WakeClips {
     private fun update(id: String, change: (Clip) -> Clip) = set(_clips.value.map { if (it.id == id) change(it) else it })
 
     private fun drop(clip: Clip) {
+        if (_playing.value == clip.id) stopPlaying()
         clip.file.delete()
         set(_clips.value.filter { it.id != clip.id })
     }
 
     private fun clear() {
+        stopPlaying()
         _clips.value.forEach { it.file.delete() }
         set(emptyList())
     }
@@ -153,7 +195,10 @@ object WakeClips {
         val now = SystemClock.elapsedRealtime()
         // An upload under way finishes first: its answer was given in time.
         val keep = WakeTeachLogic.pending(_clips.value, now) { it.heardAt }.toSet() + _clips.value.filter { it.sending }
-        _clips.value.filter { it !in keep }.forEach { it.file.delete() }
+        _clips.value.filter { it !in keep }.forEach {
+            if (_playing.value == it.id) stopPlaying()
+            it.file.delete()
+        }
         set(_clips.value.filter { it in keep }, pruned = true)
     }
 

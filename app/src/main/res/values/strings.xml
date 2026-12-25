@@ -288,6 +288,8 @@
     <string name="wake_teach_question_more">Wake at %1$s: was it the phrase? (%2$d more waiting)</string>
     <string name="wake_teach_sending">Sending the clip…</string>
     <string name="wake_teach_failed">Not sent: %1$s. Try again, or discard it.</string>
+    <string name="wake_teach_play">Play</string>
+    <string name="wake_teach_stop">Stop</string>
     <string name="wake_teach_right">Right</string>
     <string name="wake_teach_wrong">Wrong</string>
     <string name="wake_teach_discard">Discard</string>
