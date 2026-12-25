@@ -327,6 +327,14 @@ export function wakeRound(value) {
 /** The dots under the track: every 0.05 from 0.1 to 0.95, and the end 0.99. */
 export const WAKE_TICKS = [...Array.from({ length: 18 }, (_, i) => Number((0.1 + 0.05 * i).toFixed(2))), WAKE_MAX];
 
+/** What the "Teach wake word" setting is missing, or '' when it works. */
+export function teachNote(w) {
+  if (!w || !w.teach) return '';
+  if (!String(w.teachUrl || '').trim()) return 'Enter the project\'s page address: until then, no audio is kept.';
+  if (!w.teachUrlValid) return 'This is not a project page address (https://…/#p/project_id): no audio is kept.';
+  return '';
+}
+
 /** The frames-in-a-row choice as the page offers it (1 to 4; anything else: 1). */
 export function wakeFrames(value) {
   const n = Math.round(Number(value));

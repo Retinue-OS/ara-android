@@ -1155,6 +1155,21 @@ Retinue host, where the client certificate is used for the download — and ente
 its URL under **Add from URL**, or copy it to the phone and use **Upload a model file…**. Raise the threshold
 if it wakes too easily, lower it if it is hard to trigger.
 
+**Teach wake word.** With *Ask about each wake* on and a wake word generator
+project named by its page address (`https://…/#p/<project>`), the listener
+keeps the last 3 s it heard in memory, and each wake leaves that audio as a
+clip in the app's cache. A strip at the top of the app asks about the oldest
+waiting clip: **Right** uploads it to the project as a recording of the phrase
+(its last 2 s, the window the generator trains on), **Wrong** as other talk
+(all 3 s), both with `setting` `ara-wake`; **Discard** deletes it. A clip
+nobody answers is deleted after 10 minutes, at most 20 wait, and a restart of
+the app deletes them all. Nothing is uploaded without a tap. The upload is a
+`POST <base>/api/projects/<project>/recordings` with the client certificate of
+the endpoint shown, by a client made for that one request that follows no
+redirects, so the certificate reaches only the host the user typed. The
+dashboard's WebView still presents it only to the endpoint's own origin
+(`WakeClips`, `WakeTeachLogic`).
+
 ## Keyboard for other devices
 
 The phone as a **Bluetooth keyboard** for a device that takes one but cannot

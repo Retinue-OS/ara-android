@@ -85,6 +85,10 @@ sealed class SettingsAction {
     /** Frames in a row (80 ms each) that must reach the threshold. */
     data class WakeFrames(val frames: Int) : SettingsAction()
     data object WakeFeatures : SettingsAction()
+    /** "Teach wake word" on or off. */
+    data class WakeTeach(val on: Boolean) : SettingsAction()
+    /** The generator project's page address for "Teach wake word". */
+    data class WakeTeachUrl(val url: String) : SettingsAction()
     /** Add a phrase model from a URL to the list (and use it for the endpoint shown). */
     data class WakePhrase(val url: String) : SettingsAction()
     /** Add a picked file to the list (and use it for the endpoint shown). */
@@ -207,6 +211,8 @@ object SettingsMessages {
                 SettingsAction.WakeFrames(v.toInt())
             }
             "wake.features" -> SettingsAction.WakeFeatures
+            "wake.teach" -> SettingsAction.WakeTeach(obj.bool("on") ?: return null)
+            "wake.teach.url" -> SettingsAction.WakeTeachUrl(obj.text("url", MAX_URL) ?: return null)
             "wake.phrase" -> SettingsAction.WakePhrase(obj.text("url", MAX_URL)?.takeIf { it.isNotBlank() } ?: return null)
             "wake.pick" -> SettingsAction.WakePick
             "wake.model.download" -> SettingsAction.WakeModelDownload(obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null)

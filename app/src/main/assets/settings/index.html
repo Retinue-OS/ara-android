@@ -240,6 +240,19 @@
         </div>
         <p class="hint">More frames ignore short spikes, which cause many false
           wakes; the phrase itself lasts longer than that.</p>
+        <h4 class="sub">Teach wake word</h4>
+        <label class="switch-row"><span>Ask about each wake</span>
+          <input type="checkbox" role="switch" data-wake-teach></label>
+        <p class="hint">After each wake, the last 3 seconds of audio stay on the
+          phone for 10 minutes, and a strip at the top asks whether the wake
+          was right. <b>Right</b> sends the clip to the generator project below
+          as the phrase, <b>Wrong</b> as other talk; <b>Discard</b>, or no
+          answer, deletes it. Nothing leaves the phone without a tap. The
+          clips go with the client certificate of the endpoint shown.</p>
+        <label class="field"><span>Generator project (its page address)</span>
+          <input type="url" inputmode="url" spellcheck="false" autocomplete="off" data-wake-teach-url placeholder="https://…/#p/project_id">
+        </label>
+        <p class="hint" data-wake-teach-note></p>
         <h4 class="sub">Phrase model</h4>
         <p class="hint">The models are kept on the phone, for every endpoint;
           which of them wakes this endpoint is its own choice.</p>

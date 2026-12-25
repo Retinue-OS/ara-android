@@ -152,8 +152,10 @@ import os.retinue.ara.shell.WebMessage
 import os.retinue.ara.update.UpdateRuntime
 import os.retinue.ara.update.UpdateState
 import os.retinue.ara.wake.WakeAlert
+import os.retinue.ara.wake.WakeClips
 import os.retinue.ara.wake.WakeMode
 import os.retinue.ara.wake.WakeRuntime
+import os.retinue.ara.wake.WakeTeachLogic
 import os.retinue.ara.web.ShellHost
 import os.retinue.ara.web.ShellIntents
 import os.retinue.ara.web.SplitAware
@@ -627,6 +629,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     authPrompt?.let { AuthDialog(it) }
                     // Last, so over the page and the app's own pages.
                     TypingStrip()
+                    WakeTeachStrip()
                 }
             } }
         }
@@ -815,6 +818,57 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     }
 
     /**
+     * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
+     * a strip at the top asks whether the wake was right, with Right, Wrong
+     * and Discard. It asks about the oldest clip first and says how many more
+     * wait. It sits below the status bar, over the page and the app's own pages.
+     */
+    @Composable
+    private fun BoxScope.WakeTeachStrip() {
+        val clips by WakeClips.clips.collectAsStateWithLifecycle()
+        val clip = clips.firstOrNull() ?: return
+        val time = remember(clip.heardAtWall) {
+            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
+        }
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shadowElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
+                val more = clips.size - 1
+                Text(
+                    when {
+                        clip.sending -> stringResource(R.string.wake_teach_sending)
+                        clip.error != null -> stringResource(R.string.wake_teach_failed, clip.error)
+                        more > 0 -> stringResource(R.string.wake_teach_question_more, time, more)
+                        else -> stringResource(R.string.wake_teach_question, time)
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val accent = MaterialTheme.colorScheme.inversePrimary
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Right) }) {
+                        Text(stringResource(R.string.wake_teach_right), color = accent)
+                    }
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Wrong) }) {
+                        Text(stringResource(R.string.wake_teach_wrong), color = accent)
+                    }
+                    TextButton(onClick = { WakeClips.answer(clip.id, null) }) {
+                        Text(stringResource(R.string.wake_teach_discard), color = accent)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * The tray starts to come up: the apps are read again (one may have been
      * installed), so is Android's usage, and the page says where its top menu
      * ends, so the tray stops below it.
@@ -981,6 +1035,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 viewModel.setWakeThreshold(it.id, action.value.coerceIn(0.1f, EndpointWake.MAX_THRESHOLD))
             }
             is SettingsAction.WakeFrames -> settings.current?.let { viewModel.setWakeFrames(it.id, action.frames) }
+            is SettingsAction.WakeTeach -> viewModel.setTeachWake(action.on)
+            is SettingsAction.WakeTeachUrl -> viewModel.setTeachWakeUrl(action.url)
             SettingsAction.WakeFeatures -> viewModel.downloadFeatureModels()
             // A new model is for the instance shown now, whichever is shown once it is there.
             is SettingsAction.WakePhrase -> viewModel.addModelFromUrl(action.url, settings.current?.id)
