@@ -821,10 +821,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
      * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
      * a strip asks whether the wake was right, with Play (to hear the clip
      * first), Right, Wrong and Discard. It asks about the oldest clip first and
-     * says how many more wait. Like [TypingStrip] it sits at the bottom, above
-     * the launcher bar (or the keyboard), clear of the dashboard's top menu,
-     * which it would otherwise cover for up to ten minutes; while the typing
-     * strip shows, it sits above it.
+     * says how many more wait. It sits at the bottom right, above the launcher
+     * bar, clear of the dashboard's top menu; as it may wait ten minutes, it
+     * folds into a small chip (tap to open it again, Hide to fold it), and it
+     * is folded while the keyboard is up, where the field typed in is. While
+     * the typing strip shows, it sits above it.
      */
     @Composable
     private fun BoxScope.WakeTeachStrip() {
@@ -832,17 +833,47 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         val playing by WakeClips.playing.collectAsStateWithLifecycle()
         val typing by KeyboardRuntime.pageTyping.collectAsStateWithLifecycle()
         val clip = clips.firstOrNull() ?: return
-        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        // Above the typing strip while it may show (one line and a button: about 48 dp).
-        val aboveTyping = if (typing != null) 56.dp else 0.dp
+        var folded by remember { mutableStateOf(false) }
+        // A new wake opens it again.
+        LaunchedEffect(clips.lastOrNull()?.id) { folded = false }
+        // Above the typing strip while it shows (as long as TypingStrip itself does).
+        var typingShown by remember { mutableStateOf(false) }
+        LaunchedEffect(typing) {
+            val t = typing
+            val left = if (t == null) 0L else STRIP_LINGER_MS - (SystemClock.elapsedRealtime() - t.at)
+            typingShown = t != null && (t.typing || left > 0)
+            if (t != null && !t.typing && left > 0) {
+                delay(left)
+                typingShown = false
+            }
+        }
+        if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
         val time = remember(clip.heardAtWall) {
             java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
         }
+        val place = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = LauncherBarHeight + 8.dp + (if (typingShown) 56.dp else 0.dp))
+        val accent = MaterialTheme.colorScheme.inversePrimary
+        if (folded) {
+            Surface(
+                onClick = { folded = false },
+                modifier = place,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    stringResource(R.string.wake_teach_chip, clips.size),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+            return
+        }
         Surface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
-                .padding(start = 16.dp, end = 16.dp, bottom = (if (imeVisible) 0.dp else LauncherBarHeight) + 8.dp + aboveTyping),
+            modifier = place,
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -850,18 +881,23 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         ) {
             Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
                 val more = clips.size - 1
-                Text(
-                    when {
-                        clip.sending -> stringResource(R.string.wake_teach_sending)
-                        clip.error != null -> stringResource(R.string.wake_teach_failed, clip.error)
-                        more > 0 -> stringResource(R.string.wake_teach_question_more, time, more)
-                        else -> stringResource(R.string.wake_teach_question, time)
-                    },
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val accent = MaterialTheme.colorScheme.inversePrimary
+                    Text(
+                        when {
+                            clip.sending -> stringResource(R.string.wake_teach_sending)
+                            clip.error != null -> stringResource(R.string.wake_teach_failed, clip.error)
+                            more > 0 -> stringResource(R.string.wake_teach_question_more, time, more)
+                            else -> stringResource(R.string.wake_teach_question, time)
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TextButton(onClick = { folded = true }) {
+                        Text(stringResource(R.string.wake_teach_hide), color = accent)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = { WakeClips.togglePlay(clip.id) }) {
                         Text(
                             stringResource(if (playing == clip.id) R.string.wake_teach_stop else R.string.wake_teach_play),
@@ -874,7 +910,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Wrong) }) {
                         Text(stringResource(R.string.wake_teach_wrong), color = accent)
                     }
-                    TextButton(onClick = { WakeClips.answer(clip.id, null) }) {
+                    // Not while sending: the generator may have the clip already, and a cancel would not take it back.
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, null) }) {
                         Text(stringResource(R.string.wake_teach_discard), color = accent)
                     }
                 }

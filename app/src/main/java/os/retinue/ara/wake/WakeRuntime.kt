@@ -25,6 +25,8 @@ sealed class WakeStatus {
     data object Listening : WakeStatus()
     data object PausedForVoice : WakeStatus()
     data object PausedForOtherApp : WakeStatus()
+    /** A "Teach wake word" clip is playing. */
+    data object PausedForClip : WakeStatus()
     data class Error(val message: String) : WakeStatus()
 }
 
@@ -324,6 +326,7 @@ object WakeRuntime {
             listen -> WakeStatus.Listening
             anyOn && voiceActive -> WakeStatus.PausedForVoice
             anyOn && yielding -> WakeStatus.PausedForOtherApp
+            anyOn && clipPlaying -> WakeStatus.PausedForClip
             else -> WakeStatus.Idle
         }
 

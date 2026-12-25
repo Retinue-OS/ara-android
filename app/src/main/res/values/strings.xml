@@ -159,6 +159,7 @@
     <string name="wake_status_listening">Listening for the wake phrase.</string>
     <string name="wake_status_paused">Paused while the web app uses the microphone.</string>
     <string name="wake_status_paused_other_app">Paused while another app uses the microphone.</string>
+    <string name="wake_status_paused_clip">Paused while a wake clip plays.</string>
     <string name="wake_status_error">Wake detection stopped: %1$s</string>
     <string name="wake_models_done">Models ready.</string>
     <string name="wake_models_failed">That did not work: %1$s</string>
@@ -289,6 +290,8 @@
     <string name="wake_teach_sending">Sending the clip…</string>
     <string name="wake_teach_failed">Not sent: %1$s. Try again, or discard it.</string>
     <string name="wake_teach_play">Play</string>
+    <string name="wake_teach_hide">Hide</string>
+    <string name="wake_teach_chip">Wake clips: %1$d</string>
     <string name="wake_teach_stop">Stop</string>
     <string name="wake_teach_right">Right</string>
     <string name="wake_teach_wrong">Wrong</string>

@@ -158,7 +158,12 @@ object WakeClips {
     /** Drop what has expired: when the app comes to the front (a timer does not run in deep sleep). */
     fun check() = onMain { prune() }
 
-    /** The user's answer: right or wrong uploads the clip, null (Discard) deletes it and cancels its upload. */
+    /**
+     * The user's answer: right or wrong uploads the clip, null (Discard) deletes
+     * it. The strip offers no Discard while a clip is sent; switching the
+     * setting off still cancels an upload under way (which the generator may
+     * have received in full already).
+     */
     fun answer(id: String, verdict: WakeTeachLogic.Verdict?) = onMain {
         prune()
         val clip = _clips.value.firstOrNull { it.id == id } ?: return@onMain
@@ -205,8 +210,10 @@ object WakeClips {
         }
     } catch (e: Exception) {
         Log.w(TAG, "upload failed", e)
-        if (alias == null && e is javax.net.ssl.SSLException) {
-            "no client certificate: the endpoint shown has none"
+        // A renewed certificate under the same alias: the next try builds a fresh client.
+        if (e is javax.net.ssl.SSLException) synchronized(this) { http = null }
+        if (alias == null) {
+            "${e.message ?: e.javaClass.simpleName} (the endpoint shown has no client certificate)"
         } else {
             e.message ?: e.javaClass.simpleName
         }

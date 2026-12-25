@@ -144,6 +144,7 @@ private fun wakeStatusText(context: Context, status: WakeStatus): String = when 
     WakeStatus.Listening -> context.getString(R.string.wake_status_listening)
     WakeStatus.PausedForVoice -> context.getString(R.string.wake_status_paused)
     WakeStatus.PausedForOtherApp -> context.getString(R.string.wake_status_paused_other_app)
+    WakeStatus.PausedForClip -> context.getString(R.string.wake_status_paused_clip)
     is WakeStatus.Error -> context.getString(R.string.wake_status_error, status.message)
 }
 

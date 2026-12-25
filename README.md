@@ -1158,12 +1158,14 @@ if it wakes too easily, lower it if it is hard to trigger.
 **Teach wake word.** With *Ask about each wake* on and a wake word generator
 project named by its page address (`https://…/#p/<project>`), the listener
 keeps the last 3 s it heard in memory, and each wake leaves that audio as a
-clip in the app's cache. A strip at the bottom of the app, above the launcher
-bar, asks about the oldest waiting clip: **Play** plays it (again to stop;
+clip in the app's cache. A strip at the bottom right of the app, above the
+launcher bar, asks about the oldest waiting clip (**Hide** folds it into a
+small chip, tapped to open it again; it is folded while the keyboard is up,
+and a new wake opens it): **Play** plays it (again to stop;
 wake detection pauses meanwhile, so the phone does not wake on its own
 playback), **Right** uploads it to the project as a recording of the phrase,
 **Wrong** as other talk, both with `setting` `ara-wake`; **Discard** deletes
-it and cancels an upload under way. Either way the upload is the clip's last
+it (not offered while the clip is being sent). Either way the upload is the clip's last
 2 s, where the wake came: the generator trains on a phrase clip's first 2 s
 and cuts other talk into 2 s windows from its start, so a longer clip would
 lose exactly the part that woke the phone. A clip nobody answers is deleted
