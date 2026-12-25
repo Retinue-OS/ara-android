@@ -53,12 +53,13 @@ class WakeScorerTest {
     fun phraseScorersTakeEachPhrasesFrames() {
         // Two phrases on two models: the first needs 3 frames in a row, the second 1.
         val s = WakePhraseScorers(listOf(0.95f, 0.95f), listOf(0, 1), listOf(3, 1))
-        val frames = listOf(
+        // The scorers ignore their first five frames (openWakeWord's warm-up).
+        val frames = List(5) { floatArrayOf(0.1f, 0.1f) } + listOf(
             floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), floatArrayOf(0.1f, 0.1f), // a spike: ignored
             floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), // held: heard
         )
         val heard = frames.mapIndexedNotNull { i, f -> s.onScores(f, i * 80L)?.let { i to it } }
-        assertEquals(listOf(5 to 0), heard)
+        assertEquals(listOf(10 to 0), heard)
     }
 
     @Test
