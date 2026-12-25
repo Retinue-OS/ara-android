@@ -10,11 +10,12 @@ import android.util.Log
 import java.io.File
 
 /**
- * One phrase listened for: the instance it wakes, its model file and threshold.
+ * One phrase listened for: the instance it wakes, its model file, threshold
+ * and the frames in a row that must reach it.
  * Phrases are in [WakeTargets] order, which decides between instances that
  * share a model (see [WakePhraseScorers]).
  */
-data class WakePhrase(val endpointId: String, val file: File, val threshold: Float)
+data class WakePhrase(val endpointId: String, val file: File, val threshold: Float, val frames: Int = 1)
 
 /**
  * One listening session: opens the microphone (16 kHz mono PCM16), runs
@@ -92,7 +93,11 @@ class WakeListener(
             models = OnnxWakeModels(melFile, embeddingFile, files)
             val m = models
             val features = WakeFeatures(m::melspectrogram, m::embedding, m.maxKeywordFrames)
-            val scorers = WakePhraseScorers(phrases.map { it.threshold }, phrases.map { files.indexOf(it.file) })
+            val scorers = WakePhraseScorers(
+                phrases.map { it.threshold },
+                phrases.map { files.indexOf(it.file) },
+                phrases.map { it.frames },
+            )
             val scores = FloatArray(files.size)
 
             val minBuffer = AudioRecord.getMinBufferSize(

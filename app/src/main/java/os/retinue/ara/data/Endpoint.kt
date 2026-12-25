@@ -114,8 +114,17 @@ data class EndpointWake(
      * it, or whose model is not downloaded, counts as none.
      */
     val modelId: String? = null,
+    /**
+     * How many scores in a row (one every 80 ms) must reach [threshold]
+     * before the phrase counts as heard: 1 wakes on a single frame, more
+     * ignores short spikes, which the phrase itself outlasts.
+     */
+    val frames: Int = DEFAULT_FRAMES,
 ) {
     val wakeMode: WakeMode get() = WakeMode.fromKey(mode)
+
+    /** [frames] within the range the settings offer (a stored value from elsewhere included). */
+    val confirmFrames: Int get() = frames.coerceIn(MIN_FRAMES, MAX_FRAMES)
 
     /**
      * This wake with the model [id], unless it has one already: how the one
@@ -128,11 +137,14 @@ data class EndpointWake(
         const val DEFAULT_THRESHOLD = 0.5f
         const val MIN_THRESHOLD = 0.05f
         const val MAX_THRESHOLD = 0.99f
+        const val DEFAULT_FRAMES = 1
+        const val MIN_FRAMES = 1
+        const val MAX_FRAMES = 4
 
         val OFF = EndpointWake()
 
-        fun of(mode: WakeMode, threshold: Float, modelId: String? = null) =
-            EndpointWake(mode.key, threshold.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD), modelId)
+        fun of(mode: WakeMode, threshold: Float, modelId: String? = null, frames: Int = DEFAULT_FRAMES) =
+            EndpointWake(mode.key, threshold.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD), modelId, frames.coerceIn(MIN_FRAMES, MAX_FRAMES))
     }
 }
 

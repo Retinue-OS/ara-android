@@ -319,7 +319,12 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The wake threshold of the instance [endpointId] on this phone. */
     fun setWakeThreshold(endpointId: String, value: Float) = viewModelScope.launch {
-        store.updateEndpointWake(endpointId) { EndpointWake.of(it.wakeMode, value, it.modelId) }
+        store.updateEndpointWake(endpointId) { EndpointWake.of(it.wakeMode, value, it.modelId, it.frames) }
+    }
+
+    /** The frames in a row the wake of the instance [endpointId] needs on this phone. */
+    fun setWakeFrames(endpointId: String, frames: Int) = viewModelScope.launch {
+        store.updateEndpointWake(endpointId) { EndpointWake.of(it.wakeMode, it.threshold, it.modelId, frames) }
     }
     fun setAutoUpdate(on: Boolean) = viewModelScope.launch { store.setAutoUpdate(on) }
     fun setUpdateChannel(channel: UpdateChannel) = viewModelScope.launch { store.setUpdateChannel(channel) }

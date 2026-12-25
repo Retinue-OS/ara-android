@@ -260,7 +260,7 @@ object WakeRuntime {
         val featuresReady = WakeModelFiles.status(app, null).featuresReady
         // The instances that could listen: those whose phrase model is in the library and on the device.
         val phrases = if (!featuresReady) emptyMap() else targets.mapNotNull { t ->
-            WakeModelFiles.phraseFileFor(app, t.modelId)?.let { t to WakePhrase(t.endpointId, it, t.threshold) }
+            WakeModelFiles.phraseFileFor(app, t.modelId)?.let { t to WakePhrase(t.endpointId, it, t.threshold, t.frames) }
         }.toMap()
         // The service runs while any of them listens in the background.
         val serviceMode = if (phrases.keys.any { it.mode == WakeMode.Always }) WakeMode.Always else WakeMode.Off

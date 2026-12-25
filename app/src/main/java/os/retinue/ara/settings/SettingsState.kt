@@ -104,6 +104,8 @@ data class WakeInfo(
      * other one.
      */
     val alsoListening: List<String> = emptyList(),
+    /** Frames in a row that must reach [threshold], of the instance shown. */
+    val frames: Int = 1,
 )
 
 /** One phrase model of the wake phrase's list. */
@@ -279,6 +281,7 @@ data class SettingsPageState(
             buildJsonObject {
                 put("mode", wake.mode)
                 put("threshold", wake.threshold)
+                put("frames", wake.frames)
                 put("status", wake.status)
                 put("micGranted", wake.micGranted)
                 put("modelsReady", wake.modelsReady)

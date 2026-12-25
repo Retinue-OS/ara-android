@@ -314,6 +314,36 @@ ok('the background switch is part of the draft, and a change to it is saved', ()
   assert.equal(L.newDraft('n').background, false);
 });
 
+ok('the threshold slider steps finer towards 0.99, and its dots run together there', () => {
+  const S = L.WAKE_STOPS;
+  assert.equal(S[0], 0.1);
+  assert.equal(S[S.length - 1], 0.99);
+  for (const v of [0.5, 0.9, 0.95]) assert.ok(S.includes(v), String(v));
+  for (let i = 1; i < S.length; i++) assert.ok(S[i] > S[i - 1], `stops ascend at ${i}`);
+  // The values' steps never grow towards the top, and the dots' gaps along the track shrink.
+  for (let i = 2; i < S.length; i++) assert.ok(S[i] - S[i - 1] <= S[i - 1] - S[i - 2] + 1e-9, `value step at ${i}`);
+  assert.equal(L.wakeStopPos(0), 0);
+  assert.equal(L.wakeStopPos(S.length - 1), 1);
+  for (let i = 2; i < S.length; i++) {
+    assert.ok(L.wakeStopPos(i) - L.wakeStopPos(i - 1) < L.wakeStopPos(i - 1) - L.wakeStopPos(i - 2), `dot gap at ${i}`);
+  }
+  // Every stop is reached from its own position, and a stored value shows at the nearest stop.
+  for (let i = 0; i < S.length; i++) assert.equal(L.wakeStopAt(L.wakeStopPos(i)), i);
+  assert.equal(S[L.wakeStopIndex(0.9)], 0.9);
+  assert.equal(S[L.wakeStopIndex(0.99)], 0.99);
+  assert.equal(S[L.wakeStopIndex(0.35)], 0.3);
+  assert.equal(S[L.wakeStopIndex(5)], 0.99);
+  assert.equal(S[L.wakeStopIndex(undefined)], 0.5);
+  assert.equal(L.formatThreshold(0.9), '0.90');
+  assert.equal(L.formatThreshold(0.955), '0.955');
+  assert.equal(L.formatThreshold(0.99), '0.99');
+});
+
+ok('the frames in a row are one of 1 to 4, else 1', () => {
+  assert.equal(L.wakeFrames(3), 3);
+  for (const bad of [undefined, 0, 5, 'x', -1]) assert.equal(L.wakeFrames(bad), 1, String(bad));
+});
+
 ok('the wake card names the other instances it listens for', () => {
   assert.equal(L.alsoListeningLine({}), '');
   assert.equal(L.alsoListeningLine({ alsoListening: [] }), '');

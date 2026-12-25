@@ -86,6 +86,7 @@ internal fun settingsPageState(
         wake = WakeInfo(
             mode = shownWake.mode,
             threshold = shownWake.threshold,
+            frames = shownWake.confirmFrames,
             status = wakeStatusText(context, shownWakeStatus(wake, shown?.id, shownWake.wakeMode)),
             micGranted = wake.micGranted,
             // The shown instance's own model: one of the list, and on the phone.
