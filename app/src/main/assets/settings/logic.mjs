@@ -290,49 +290,42 @@ export function typingNotes(t, k) {
 }
 
 // ── Wake phrase ─────────────────────────────────────────────────────────────
-// The threshold slider's stops: coarse low down, ever finer towards 0.99,
-// where a trained model's scores for the phrase and for its near misses sit
-// close together. The stops lie along the track with shrinking gaps (the
-// curve WAKE_CURVE), so the dots under it start apart and run together into
-// a line at the top end: the slider takes big steps first, small ones last.
-export const WAKE_STOPS = [
-  0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.65, 0.7, 0.75, 0.8, 0.83, 0.85, 0.87, 0.89,
-  0.9, 0.91, 0.92, 0.93, 0.94, 0.95, 0.955, 0.96, 0.965, 0.97, 0.975, 0.98, 0.985, 0.99,
-];
-export const WAKE_CURVE = 1.5;
+// The threshold slider is logarithmic in the distance to 1: each step of the
+// track divides 1 - threshold by the same factor, so it moves fast through the
+// low values and ever more finely towards 0.99, where a trained model's scores
+// for the phrase and for its near misses lie close together. A dot under the
+// track marks every 0.05: close together on the left, far apart on the right.
+export const WAKE_MIN = 0.1;
+export const WAKE_MAX = 0.99;
+const SPAN = Math.log((1 - WAKE_MIN) / (1 - WAKE_MAX));
 
-/** Where stop [i] lies along the track, 0..1. */
-export function wakeStopPos(i) {
-  const x = Math.min(Math.max(i / (WAKE_STOPS.length - 1), 0), 1);
-  return 1 - Math.pow(1 - x, WAKE_CURVE);
+/** Where threshold [value] lies along the track, 0..1 (clamped to the range). */
+export function wakePos(value) {
+  const v = Math.min(Math.max(Number(value), WAKE_MIN), WAKE_MAX);
+  return Math.log((1 - WAKE_MIN) / (1 - v)) / SPAN;
 }
 
-/** The stop nearest a track position 0..1 (its index). */
-export function wakeStopAt(pos) {
-  let best = 0;
-  for (let i = 1; i < WAKE_STOPS.length; i++) {
-    if (Math.abs(wakeStopPos(i) - pos) < Math.abs(wakeStopPos(best) - pos)) best = i;
-  }
-  return best;
+/**
+ * The threshold at track position [pos] 0..1, rounded to what matters there:
+ * 1 - threshold to two significant digits (0.47, 0.93, 0.973).
+ */
+export function wakeAt(pos) {
+  const p = Math.min(Math.max(Number(pos) || 0, 0), 1);
+  return wakeRound(1 - (1 - WAKE_MIN) * Math.exp(-p * SPAN));
 }
 
-/** The stop nearest a threshold (its index): a stored value between stops shows at the nearest. */
-export function wakeStopIndex(value) {
+/** A threshold within the range, 1 - threshold to two significant digits; null when not a number. */
+export function wakeRound(value) {
   const v = Number(value);
-  if (!Number.isFinite(v)) return WAKE_STOPS.indexOf(0.5);
-  let best = 0;
-  for (let i = 1; i < WAKE_STOPS.length; i++) {
-    if (Math.abs(WAKE_STOPS[i] - v) < Math.abs(WAKE_STOPS[best] - v)) best = i;
-  }
-  return best;
+  if (value === '' || value === null || !Number.isFinite(v)) return null;
+  const c = Math.min(Math.max(v, WAKE_MIN), WAKE_MAX);
+  const d = 1 - c;
+  const digits = Math.max(2, 1 - Math.floor(Math.log10(d)));
+  return Number((1 - Number(d.toPrecision(2))).toFixed(digits));
 }
 
-/** A threshold as shown: two decimals, three where a stop has them (0.955). */
-export function formatThreshold(value) {
-  const v = Number(value);
-  if (!Number.isFinite(v)) return '';
-  return Math.abs(v * 100 - Math.round(v * 100)) < 1e-6 ? v.toFixed(2) : v.toFixed(3);
-}
+/** The dots under the track: every 0.05 from 0.1 to 0.95, and the end 0.99. */
+export const WAKE_TICKS = [...Array.from({ length: 18 }, (_, i) => Number((0.1 + 0.05 * i).toFixed(2))), WAKE_MAX];
 
 /** The frames-in-a-row choice as the page offers it (1 to 4; anything else: 1). */
 export function wakeFrames(value) {

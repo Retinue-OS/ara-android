@@ -1044,9 +1044,9 @@ with ONNX Runtime: 16 kHz mono audio in 80 ms frames → `melspectrogram.onnx`
 embeddings → the phrase model → a score. A score at or above the threshold
 (default 0.5, settable from 0.1 to 0.99) for the chosen number of frames in a
 row (1 to 4, default 1) is a wake; a 2 s refractory period suppresses repeats.
-The threshold slider's stops get finer towards 0.99 (0.1 steps low down,
-0.005 at the top), and the dots under it lie closer together there until
-they run into a line; − and + move one stop. Several frames in a row ignore
+The threshold slider is logarithmic in 1 − threshold, so it gets finer
+towards 0.99; its dots mark every 0.05 (close on the left, far apart on the
+right), and a number field beside it takes an exact value. Several frames in a row ignore
 short spikes, which the phrase itself outlasts. The
 pipeline was checked against openWakeWord's own Python implementation on the
 v0.5.1 release models (scores equal to within 1e-6, same detections).

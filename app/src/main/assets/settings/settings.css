@@ -78,9 +78,7 @@ main {
   border: 1px solid var(--line); background: var(--card-2); color: var(--fg); font: inherit;
 }
 .row input[type="range"] { width: 100%; accent-color: var(--accent); }
-.stepper { display: flex; align-items: center; gap: 8px; }
-.stepper .btn.small { flex: none; min-width: 40px; min-height: 40px; padding: 0; font-size: 1.2rem; }
-.ticked { flex: 1; min-width: 0; }
+.ticked { min-width: 0; }
 .ticked input[type="range"] { display: block; margin: 0; }
 /* The stops under the track, inset by about half the thumb so a dot sits under the thumb at its stop. */
 .ticks { position: relative; height: 8px; margin: 2px 10px 0; }

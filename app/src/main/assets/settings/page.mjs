@@ -200,7 +200,7 @@ function renderWake() {
   const notes = $('[data-wake-notes]');
   notes.replaceChildren(...L.wakeNotes(w).map(noteBox));
   const threshold = $('[data-wake-threshold]');
-  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) showThreshold(L.wakeStopIndex(w.threshold));
+  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) showThreshold(w.threshold);
   const frames = String(L.wakeFrames(w.frames));
   for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
@@ -576,35 +576,32 @@ $('[data-split-recents]').addEventListener('change', (e) => send({ type: 'split.
 for (const r of document.querySelectorAll('input[name="wake-mode"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.mode', mode: r.value }); });
 }
-// The threshold slider: the track runs 0..1000, the value is the nearest stop (L.WAKE_STOPS).
-let thresholdStop = L.wakeStopIndex(0.5); // before any render: state arrives by message
-function showThreshold(i) {
-  thresholdStop = i;
-  $('[data-wake-threshold]').value = String(Math.round(L.wakeStopPos(i) * 1000));
-  $('[data-wake-threshold-value]').textContent = L.formatThreshold(L.WAKE_STOPS[i]);
+// The threshold: a logarithmic slider (L.wakePos/L.wakeAt, track 0..1000) and a field for the number.
+function showThreshold(value, fromField = false) {
+  const v = L.wakeRound(value);
+  if (v === null) return;
+  $('[data-wake-threshold]').value = String(Math.round(L.wakePos(v) * 1000));
+  if (!fromField) setValue($('[data-wake-threshold-number]'), String(v));
 }
-$('[data-wake-ticks]').replaceChildren(...L.WAKE_STOPS.map((_, i) => {
+$('[data-wake-ticks]').replaceChildren(...L.WAKE_TICKS.map((t) => {
   const dot = document.createElement('i');
-  dot.style.left = `${(L.wakeStopPos(i) * 100).toFixed(2)}%`;
+  dot.style.left = `${(L.wakePos(t) * 100).toFixed(2)}%`;
   return dot;
 }));
 $('[data-wake-threshold]').addEventListener('input', (e) => {
-  const i = L.wakeStopAt(Number(e.target.value) / 1000);
-  thresholdStop = i;
-  $('[data-wake-threshold-value]').textContent = L.formatThreshold(L.WAKE_STOPS[i]);
+  $('[data-wake-threshold-number]').value = String(L.wakeAt(Number(e.target.value) / 1000));
 });
-$('[data-wake-threshold]').addEventListener('change', () => {
-  showThreshold(thresholdStop); // the thumb settles on its stop
-  send({ type: 'wake.threshold', value: L.WAKE_STOPS[thresholdStop] });
+$('[data-wake-threshold]').addEventListener('change', (e) => {
+  send({ type: 'wake.threshold', value: L.wakeAt(Number(e.target.value) / 1000) });
 });
-for (const b of document.querySelectorAll('[data-wake-threshold-step]')) {
-  b.addEventListener('click', () => {
-    const i = Math.min(Math.max(thresholdStop + Number(b.dataset.wakeThresholdStep), 0), L.WAKE_STOPS.length - 1);
-    if (i === thresholdStop) return;
-    showThreshold(i);
-    send({ type: 'wake.threshold', value: L.WAKE_STOPS[i] });
-  });
-}
+$('[data-wake-threshold-number]').addEventListener('input', (e) => showThreshold(e.target.value, true));
+$('[data-wake-threshold-number]').addEventListener('change', (e) => {
+  const v = L.wakeRound(e.target.value.replace(',', '.'));
+  if (v === null) return;
+  e.target.value = String(v); // out of range or too fine: shown as taken
+  showThreshold(v, true);
+  send({ type: 'wake.threshold', value: v });
+});
 for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });
 }
