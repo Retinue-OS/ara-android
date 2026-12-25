@@ -105,6 +105,7 @@ import os.retinue.ara.apps.AppsLogic
 import os.retinue.ara.apps.ChamberApps
 import os.retinue.ara.apps.ReminderRuntime
 import os.retinue.ara.data.EndpointLabels
+import os.retinue.ara.data.EndpointWake
 import os.retinue.ara.data.ShellSettings
 import os.retinue.ara.data.credentials
 import os.retinue.ara.health.HealthPermissionRequester
@@ -976,7 +977,10 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             SettingsAction.LauncherUsageAccess -> AppUsage.openAccessSettings(this)
             is SettingsAction.WakeModeSet -> setWakeMode(action.mode)
             // The slider's range.
-            is SettingsAction.WakeThreshold -> settings.current?.let { viewModel.setWakeThreshold(it.id, action.value.coerceIn(0.1f, 0.9f)) }
+            is SettingsAction.WakeThreshold -> settings.current?.let {
+                viewModel.setWakeThreshold(it.id, action.value.coerceIn(0.1f, EndpointWake.MAX_THRESHOLD))
+            }
+            is SettingsAction.WakeFrames -> settings.current?.let { viewModel.setWakeFrames(it.id, action.frames) }
             SettingsAction.WakeFeatures -> viewModel.downloadFeatureModels()
             // A new model is for the instance shown now, whichever is shown once it is there.
             is SettingsAction.WakePhrase -> viewModel.addModelFromUrl(action.url, settings.current?.id)

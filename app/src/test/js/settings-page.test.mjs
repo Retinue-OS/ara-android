@@ -314,6 +314,36 @@ ok('the background switch is part of the draft, and a change to it is saved', ()
   assert.equal(L.newDraft('n').background, false);
 });
 
+ok('the threshold slider is logarithmic towards 0.99, its dots every 0.05 growing apart', () => {
+  assert.equal(L.wakePos(0.1), 0);
+  assert.equal(L.wakePos(0.99), 1);
+  assert.equal(L.wakePos(0), 0, 'clamped');
+  assert.equal(L.wakePos(1), 1, 'clamped');
+  assert.equal(L.wakeAt(0), 0.1);
+  assert.equal(L.wakeAt(1), 0.99);
+  // The same track distance halves 1 - threshold anywhere: 0.8 -> 0.9 as far as 0.9 -> 0.95.
+  assert.ok(Math.abs((L.wakePos(0.9) - L.wakePos(0.8)) - (L.wakePos(0.95) - L.wakePos(0.9))) < 1e-9);
+  // Round trip, at the precision that matters there.
+  for (const v of [0.1, 0.35, 0.5, 0.9, 0.93, 0.95, 0.973, 0.99]) assert.equal(L.wakeAt(L.wakePos(v)), v, String(v));
+  assert.equal(L.wakeRound(0.9734), 0.973);
+  assert.equal(L.wakeRound(0.4712), 0.47);
+  assert.equal(L.wakeRound(0.995), 0.99, 'clamped to the top');
+  assert.equal(L.wakeRound(0.05), 0.1, 'clamped to the bottom');
+  for (const bad of ['', 'x', null, NaN]) assert.equal(L.wakeRound(bad), null, String(bad));
+  assert.equal(L.wakeRound('0.96'), 0.96);
+  // A dot every 0.05 and one at the end; the gaps between them grow to the right.
+  const T = L.WAKE_TICKS;
+  assert.deepEqual([T[0], T[8], T[17], T[18]], [0.1, 0.5, 0.95, 0.99]);
+  for (let i = 2; i < T.length - 1; i++) {
+    assert.ok(L.wakePos(T[i]) - L.wakePos(T[i - 1]) > L.wakePos(T[i - 1]) - L.wakePos(T[i - 2]), `gap at ${T[i]}`);
+  }
+});
+
+ok('the frames in a row are one of 1 to 4, else 1', () => {
+  assert.equal(L.wakeFrames(3), 3);
+  for (const bad of [undefined, 0, 5, 'x', -1]) assert.equal(L.wakeFrames(bad), 1, String(bad));
+});
+
 ok('the wake card names the other instances it listens for', () => {
   assert.equal(L.alsoListeningLine({}), '');
   assert.equal(L.alsoListeningLine({ alsoListening: [] }), '');

@@ -200,8 +200,9 @@ function renderWake() {
   const notes = $('[data-wake-notes]');
   notes.replaceChildren(...L.wakeNotes(w).map(noteBox));
   const threshold = $('[data-wake-threshold]');
-  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) threshold.value = String(w.threshold);
-  $('[data-wake-threshold-value]').textContent = Number(threshold.value).toFixed(2);
+  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) showThreshold(w.threshold);
+  const frames = String(L.wakeFrames(w.frames));
+  for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
   $('[data-wake-active]').textContent = L.wakeActiveLine(w);
   const models = Array.isArray(w.models) ? w.models : [];
@@ -575,10 +576,35 @@ $('[data-split-recents]').addEventListener('change', (e) => send({ type: 'split.
 for (const r of document.querySelectorAll('input[name="wake-mode"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.mode', mode: r.value }); });
 }
+// The threshold: a logarithmic slider (L.wakePos/L.wakeAt, track 0..1000) and a field for the number.
+function showThreshold(value, fromField = false) {
+  const v = L.wakeRound(value);
+  if (v === null) return;
+  $('[data-wake-threshold]').value = String(Math.round(L.wakePos(v) * 1000));
+  if (!fromField) setValue($('[data-wake-threshold-number]'), String(v));
+}
+$('[data-wake-ticks]').replaceChildren(...L.WAKE_TICKS.map((t) => {
+  const dot = document.createElement('i');
+  dot.style.left = `${(L.wakePos(t) * 100).toFixed(2)}%`;
+  return dot;
+}));
 $('[data-wake-threshold]').addEventListener('input', (e) => {
-  $('[data-wake-threshold-value]').textContent = Number(e.target.value).toFixed(2);
+  $('[data-wake-threshold-number]').value = String(L.wakeAt(Number(e.target.value) / 1000));
 });
-$('[data-wake-threshold]').addEventListener('change', (e) => send({ type: 'wake.threshold', value: Number(e.target.value) }));
+$('[data-wake-threshold]').addEventListener('change', (e) => {
+  send({ type: 'wake.threshold', value: L.wakeAt(Number(e.target.value) / 1000) });
+});
+$('[data-wake-threshold-number]').addEventListener('input', (e) => showThreshold(e.target.value, true));
+$('[data-wake-threshold-number]').addEventListener('change', (e) => {
+  const v = L.wakeRound(e.target.value.replace(',', '.'));
+  if (v === null) return;
+  e.target.value = String(v); // out of range or too fine: shown as taken
+  showThreshold(v, true);
+  send({ type: 'wake.threshold', value: v });
+});
+for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
+  r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });
+}
 $('[data-wake-features]').addEventListener('click', () => send({ type: 'wake.features' }));
 $('[data-wake-phrase]').addEventListener('click', () => {
   const url = $('[data-wake-url]').value.trim();

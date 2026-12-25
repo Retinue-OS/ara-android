@@ -78,6 +78,14 @@ main {
   border: 1px solid var(--line); background: var(--card-2); color: var(--fg); font: inherit;
 }
 .row input[type="range"] { width: 100%; accent-color: var(--accent); }
+.ticked { min-width: 0; }
+.ticked input[type="range"] { display: block; margin: 0; }
+/* The stops under the track, inset by about half the thumb so a dot sits under the thumb at its stop. */
+.ticks { position: relative; height: 8px; margin: 2px 10px 0; }
+.ticks i {
+  position: absolute; top: 2px; width: 3px; height: 3px; margin-left: -1.5px;
+  border-radius: 50%; background: var(--muted);
+}
 .field { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; font-size: .9rem; color: var(--muted); }
 .field input {
   min-height: 44px; padding: 0 12px; border-radius: 10px;

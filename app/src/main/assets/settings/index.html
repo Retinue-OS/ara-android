@@ -217,12 +217,29 @@
         <p data-wake-status></p>
         <p class="hint" data-wake-also hidden></p>
         <div data-wake-notes></div>
-        <label class="row column">
-          <span>Sensitivity threshold: <span data-wake-threshold-value></span></span>
-          <input type="range" min="0.1" max="0.9" step="0.05" data-wake-threshold>
-        </label>
+        <div class="row column">
+          <label class="row" for="wake-threshold-number">
+            <span>Sensitivity threshold</span>
+            <input id="wake-threshold-number" type="number" inputmode="decimal" min="0.1" max="0.99" step="any" data-wake-threshold-number>
+          </label>
+          <div class="ticked">
+            <input type="range" min="0" max="1000" step="1" aria-label="Sensitivity threshold" data-wake-threshold>
+            <div class="ticks" data-wake-ticks aria-hidden="true"></div>
+          </div>
+        </div>
         <p class="hint">Lower wakes more easily, and more often by mistake. 0.5
-          is the default.</p>
+          is the default, 0.99 the highest. The slider gets finer towards the
+          top, where a model's scores for the phrase and for what only sounds
+          like it lie close together: its dots mark every 0.05.</p>
+        <div class="choices" role="radiogroup" aria-label="Frames in a row">
+          <span>Heard when the score stays at the threshold for</span>
+          <label><input type="radio" name="wake-frames" value="1"> 1 frame (80 ms)</label>
+          <label><input type="radio" name="wake-frames" value="2"> 2 frames in a row (160 ms)</label>
+          <label><input type="radio" name="wake-frames" value="3"> 3 frames in a row (240 ms)</label>
+          <label><input type="radio" name="wake-frames" value="4"> 4 frames in a row (320 ms)</label>
+        </div>
+        <p class="hint">More frames ignore short spikes, which cause many false
+          wakes; the phrase itself lasts longer than that.</p>
         <h4 class="sub">Phrase model</h4>
         <p class="hint">The models are kept on the phone, for every endpoint;
           which of them wakes this endpoint is its own choice.</p>

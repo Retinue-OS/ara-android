@@ -89,6 +89,8 @@ class SettingsPageTest {
         assertEquals(SettingsAction.HealthInterval(15), p("""{"type":"health.interval","minutes":15}"""))
         assertEquals(SettingsAction.WakeModeSet(WakeMode.Always), p("""{"type":"wake.mode","mode":"always"}"""))
         assertEquals(SettingsAction.WakeThreshold(0.35f), p("""{"type":"wake.threshold","value":0.35}"""))
+        assertEquals(SettingsAction.WakeFrames(3), p("""{"type":"wake.frames","frames":3}"""))
+        assertEquals(null, p("""{"type":"wake.frames"}"""))
         assertEquals(SettingsAction.WakeModelDownload("oww:hey_jarvis_v0.1"), p("""{"type":"wake.model.download","id":"oww:hey_jarvis_v0.1"}"""))
         assertEquals(SettingsAction.WakeModelUse("user:1"), p("""{"type":"wake.model.use","id":"user:1"}"""))
         assertEquals(SettingsAction.WakeModelUse(null), p("""{"type":"wake.model.none"}"""))

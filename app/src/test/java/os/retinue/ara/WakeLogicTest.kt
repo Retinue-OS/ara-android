@@ -6,6 +6,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
+import os.retinue.ara.data.EndpointWake
 import os.retinue.ara.shell.ShellDecisions
 import os.retinue.ara.wake.Backoff
 import os.retinue.ara.wake.MicYield
@@ -13,6 +14,7 @@ import os.retinue.ara.wake.VoiceActivity
 import os.retinue.ara.wake.WakeFeatures
 import os.retinue.ara.wake.WakeGate
 import os.retinue.ara.wake.WakeMode
+import os.retinue.ara.wake.WakePhraseScorers
 import os.retinue.ara.wake.WakeScorer
 import os.retinue.ara.wake.WakeTicket
 
@@ -45,6 +47,26 @@ class WakeScorerTest {
     fun consecutiveFramesRequired() {
         val s = WakeScorer(threshold = 0.5f, consecutiveFrames = 3, warmupFrames = 0)
         assertEquals(listOf(5), run(s, listOf(0.9f, 0.9f, 0.1f, 0.9f, 0.9f, 0.9f, 0.9f)))
+    }
+
+    @Test
+    fun phraseScorersTakeEachPhrasesFrames() {
+        // Two phrases on two models: the first needs 3 frames in a row, the second 1.
+        val s = WakePhraseScorers(listOf(0.95f, 0.95f), listOf(0, 1), listOf(3, 1))
+        // The scorers ignore their first five frames (openWakeWord's warm-up).
+        val frames = List(5) { floatArrayOf(0.1f, 0.1f) } + listOf(
+            floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), floatArrayOf(0.1f, 0.1f), // a spike: ignored
+            floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), floatArrayOf(0.99f, 0.1f), // held: heard
+        )
+        val heard = frames.mapIndexedNotNull { i, f -> s.onScores(f, i * 80L)?.let { i to it } }
+        assertEquals(listOf(10 to 0), heard)
+    }
+
+    @Test
+    fun thresholdUpTo099() {
+        assertEquals(0.99f, EndpointWake.of(WakeMode.Always, 0.99f).threshold)
+        assertEquals(4, EndpointWake.of(WakeMode.Always, 0.5f, frames = 9).frames)
+        assertEquals(1, EndpointWake(frames = 0).confirmFrames)
     }
 
     @Test

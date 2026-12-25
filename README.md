@@ -1018,7 +1018,7 @@ settings), `update/UpdateInstaller.kt` and `update/UpdateReceiver.kt` (the
 Say the phrase and the web app opens a thread in continuous voice mode.
 
 **Per instance.** The wake phrase is set per endpoint on this phone
-(`Endpoint.wake`: mode, threshold, phrase model), on the settings page under
+(`Endpoint.wake`: mode, threshold, frames in a row, phrase model), on the settings page under
 *This app with* that endpoint, so a phrase always wakes the instance it
 belongs to. The endpoint shown and those working in the background
 ([Instance states](#instance-states)) are listened for at once, each with its
@@ -1042,7 +1042,12 @@ Ara runs [openWakeWord](https://github.com/dscripka/openWakeWord) on the device
 with ONNX Runtime: 16 kHz mono audio in 80 ms frames → `melspectrogram.onnx`
 (scaled `x/10 + 2`) → 76-frame windows → `embedding_model.onnx` → the last 16
 embeddings → the phrase model → a score. A score at or above the threshold
-(default 0.5) is a wake; a 2 s refractory period suppresses repeats. The
+(default 0.5, settable from 0.1 to 0.99) for the chosen number of frames in a
+row (1 to 4, default 1) is a wake; a 2 s refractory period suppresses repeats.
+The threshold slider is logarithmic in 1 − threshold, so it gets finer
+towards 0.99; its dots mark every 0.05 (close on the left, far apart on the
+right), and a number field beside it takes an exact value. Several frames in a row ignore
+short spikes, which the phrase itself outlasts. The
 pipeline was checked against openWakeWord's own Python implementation on the
 v0.5.1 release models (scores equal to within 1e-6, same detections).
 

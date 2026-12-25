@@ -290,6 +290,49 @@ export function typingNotes(t, k) {
 }
 
 // ── Wake phrase ─────────────────────────────────────────────────────────────
+// The threshold slider is logarithmic in the distance to 1: each step of the
+// track divides 1 - threshold by the same factor, so it moves fast through the
+// low values and ever more finely towards 0.99, where a trained model's scores
+// for the phrase and for its near misses lie close together. A dot under the
+// track marks every 0.05: close together on the left, far apart on the right.
+export const WAKE_MIN = 0.1;
+export const WAKE_MAX = 0.99;
+const SPAN = Math.log((1 - WAKE_MIN) / (1 - WAKE_MAX));
+
+/** Where threshold [value] lies along the track, 0..1 (clamped to the range). */
+export function wakePos(value) {
+  const v = Math.min(Math.max(Number(value), WAKE_MIN), WAKE_MAX);
+  return Math.log((1 - WAKE_MIN) / (1 - v)) / SPAN;
+}
+
+/**
+ * The threshold at track position [pos] 0..1, rounded to what matters there:
+ * 1 - threshold to two significant digits (0.47, 0.93, 0.973).
+ */
+export function wakeAt(pos) {
+  const p = Math.min(Math.max(Number(pos) || 0, 0), 1);
+  return wakeRound(1 - (1 - WAKE_MIN) * Math.exp(-p * SPAN));
+}
+
+/** A threshold within the range, 1 - threshold to two significant digits; null when not a number. */
+export function wakeRound(value) {
+  const v = Number(value);
+  if (value === '' || value === null || !Number.isFinite(v)) return null;
+  const c = Math.min(Math.max(v, WAKE_MIN), WAKE_MAX);
+  const d = 1 - c;
+  const digits = Math.max(2, 1 - Math.floor(Math.log10(d)));
+  return Number((1 - Number(d.toPrecision(2))).toFixed(digits));
+}
+
+/** The dots under the track: every 0.05 from 0.1 to 0.95, and the end 0.99. */
+export const WAKE_TICKS = [...Array.from({ length: 18 }, (_, i) => Number((0.1 + 0.05 * i).toFixed(2))), WAKE_MAX];
+
+/** The frames-in-a-row choice as the page offers it (1 to 4; anything else: 1). */
+export function wakeFrames(value) {
+  const n = Math.round(Number(value));
+  return Number.isFinite(n) && n >= 1 && n <= 4 ? n : 1;
+}
+
 // What stands between the chosen mode and a working wake phrase, each with the
 // action that fixes it where the app has one.
 export function wakeNotes(w) {

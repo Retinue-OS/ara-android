@@ -82,6 +82,8 @@ sealed class SettingsAction {
     data object LauncherUsageAccess : SettingsAction()
     data class WakeModeSet(val mode: WakeMode) : SettingsAction()
     data class WakeThreshold(val value: Float) : SettingsAction()
+    /** Frames in a row (80 ms each) that must reach the threshold. */
+    data class WakeFrames(val frames: Int) : SettingsAction()
     data object WakeFeatures : SettingsAction()
     /** Add a phrase model from a URL to the list (and use it for the endpoint shown). */
     data class WakePhrase(val url: String) : SettingsAction()
@@ -199,6 +201,10 @@ object SettingsMessages {
             "wake.threshold" -> {
                 val v = obj.num("value")?.takeIf { it.isFinite() } ?: return null
                 SettingsAction.WakeThreshold(v.toFloat())
+            }
+            "wake.frames" -> {
+                val v = obj.num("frames")?.takeIf { it.isFinite() } ?: return null
+                SettingsAction.WakeFrames(v.toInt())
             }
             "wake.features" -> SettingsAction.WakeFeatures
             "wake.phrase" -> SettingsAction.WakePhrase(obj.text("url", MAX_URL)?.takeIf { it.isNotBlank() } ?: return null)
