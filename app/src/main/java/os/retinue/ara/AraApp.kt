@@ -12,6 +12,7 @@ import os.retinue.ara.data.AraStore
 import os.retinue.ara.health.HealthSyncRuntime
 import os.retinue.ara.keyboard.KeyboardRuntime
 import os.retinue.ara.update.UpdateRuntime
+import os.retinue.ara.wake.WakeClips
 import os.retinue.ara.wake.WakeModelFiles
 import os.retinue.ara.wake.WakeRuntime
 import os.retinue.ara.wake.WakeTargets
@@ -28,6 +29,7 @@ class AraApp : Application() {
     override fun onCreate() {
         super.onCreate()
         WakeRuntime.init(this)
+        WakeClips.init(this)
         UpdateRuntime.init(this)
         HealthSyncRuntime.init(this)
         KeyboardRuntime.init(this)
@@ -42,6 +44,12 @@ class AraApp : Application() {
                 // The earlier file goes only once the choice is stored; a failure here must not stop the settings below.
                 runCatching { store.adoptLegacyWakeModel(migrated) }
                     .onSuccess { WakeModelFiles.legacyAdopted(this@AraApp) }
+            }
+            launch {
+                store.settings
+                    .map { Triple(it.teachWake, it.teachWakeUrl, it.certificateAlias) }
+                    .distinctUntilChanged()
+                    .collect { (on, url, alias) -> WakeClips.configure(on, url, alias) }
             }
             store.settings
                 // Each instance shown or working in the background listens for its own phrase.

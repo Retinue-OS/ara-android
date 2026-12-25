@@ -25,6 +25,8 @@ sealed class WakeStatus {
     data object Listening : WakeStatus()
     data object PausedForVoice : WakeStatus()
     data object PausedForOtherApp : WakeStatus()
+    /** A "Teach wake word" clip is playing. */
+    data object PausedForClip : WakeStatus()
     data class Error(val message: String) : WakeStatus()
 }
 
@@ -179,6 +181,15 @@ object WakeRuntime {
         evaluate()
     }
 
+    /** A "Teach wake word" clip is playing (WakeClips): no listening meanwhile, or the phone would hear itself. */
+    private var clipPlaying = false
+
+    fun setClipPlaying(playing: Boolean) = onMain {
+        if (clipPlaying == playing) return@onMain
+        clipPlaying = playing
+        evaluate()
+    }
+
     /** The page reported the mic in use or not; this holds until it reports again. */
     fun setVoiceActive(active: Boolean) = onMain {
         voice.pageReported(active)
@@ -289,7 +300,7 @@ object WakeRuntime {
         val voiceActive = voice.active(now)
         _voiceActive.value = voiceActive
         val yielding = micYield.yielding(now)
-        val active = if (lastError != null) emptyList() else phrases.filter { (t, _) ->
+        val active = if (lastError != null || clipPlaying) emptyList() else phrases.filter { (t, _) ->
             WakeGate.shouldListen(
                 WakeGate.Inputs(
                     mode = t.mode,
@@ -315,6 +326,7 @@ object WakeRuntime {
             listen -> WakeStatus.Listening
             anyOn && voiceActive -> WakeStatus.PausedForVoice
             anyOn && yielding -> WakeStatus.PausedForOtherApp
+            anyOn && clipPlaying -> WakeStatus.PausedForClip
             else -> WakeStatus.Idle
         }
 

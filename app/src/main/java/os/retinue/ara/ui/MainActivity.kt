@@ -152,8 +152,10 @@ import os.retinue.ara.shell.WebMessage
 import os.retinue.ara.update.UpdateRuntime
 import os.retinue.ara.update.UpdateState
 import os.retinue.ara.wake.WakeAlert
+import os.retinue.ara.wake.WakeClips
 import os.retinue.ara.wake.WakeMode
 import os.retinue.ara.wake.WakeRuntime
+import os.retinue.ara.wake.WakeTeachLogic
 import os.retinue.ara.web.ShellHost
 import os.retinue.ara.web.ShellIntents
 import os.retinue.ara.web.SplitAware
@@ -627,6 +629,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     authPrompt?.let { AuthDialog(it) }
                     // Last, so over the page and the app's own pages.
                     TypingStrip()
+                    WakeTeachStrip()
                 }
             } }
         }
@@ -815,6 +818,108 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     }
 
     /**
+     * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
+     * a strip asks whether the wake was right, with Play (to hear the clip
+     * first), Right, Wrong and Discard. It asks about the oldest clip first and
+     * says how many more wait. It sits at the bottom right, above the launcher
+     * bar, clear of the dashboard's top menu; as it may wait ten minutes, it
+     * folds into a small chip (tap to open it again, Hide to fold it), and it
+     * is folded while the keyboard is up, where the field typed in is. While
+     * the typing strip shows, it sits above it.
+     */
+    @Composable
+    private fun BoxScope.WakeTeachStrip() {
+        val clips by WakeClips.clips.collectAsStateWithLifecycle()
+        val playing by WakeClips.playing.collectAsStateWithLifecycle()
+        val typing by KeyboardRuntime.pageTyping.collectAsStateWithLifecycle()
+        val clip = clips.firstOrNull() ?: return
+        var folded by remember { mutableStateOf(false) }
+        // A new wake opens it again.
+        LaunchedEffect(clips.lastOrNull()?.id) { folded = false }
+        // Above the typing strip while it shows (as long as TypingStrip itself does).
+        var typingShown by remember { mutableStateOf(false) }
+        LaunchedEffect(typing) {
+            val t = typing
+            val left = if (t == null) 0L else STRIP_LINGER_MS - (SystemClock.elapsedRealtime() - t.at)
+            typingShown = t != null && (t.typing || left > 0)
+            if (t != null && !t.typing && left > 0) {
+                delay(left)
+                typingShown = false
+            }
+        }
+        if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
+        val time = remember(clip.heardAtWall) {
+            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
+        }
+        val place = Modifier
+            .align(Alignment.BottomEnd)
+            .navigationBarsPadding()
+            .padding(start = 16.dp, end = 16.dp, bottom = LauncherBarHeight + 8.dp + (if (typingShown) 56.dp else 0.dp))
+        val accent = MaterialTheme.colorScheme.inversePrimary
+        if (folded) {
+            Surface(
+                onClick = { folded = false },
+                modifier = place,
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shadowElevation = 6.dp,
+            ) {
+                Text(
+                    stringResource(R.string.wake_teach_chip, clips.size),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+            return
+        }
+        Surface(
+            modifier = place,
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.inverseSurface,
+            contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            shadowElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
+                val more = clips.size - 1
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when {
+                            clip.sending -> stringResource(R.string.wake_teach_sending)
+                            clip.error != null -> stringResource(R.string.wake_teach_failed, clip.error)
+                            more > 0 -> stringResource(R.string.wake_teach_question_more, time, more)
+                            else -> stringResource(R.string.wake_teach_question, time)
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    TextButton(onClick = { folded = true }) {
+                        Text(stringResource(R.string.wake_teach_hide), color = accent)
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { WakeClips.togglePlay(clip.id) }) {
+                        Text(
+                            stringResource(if (playing == clip.id) R.string.wake_teach_stop else R.string.wake_teach_play),
+                            color = accent,
+                        )
+                    }
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Right) }) {
+                        Text(stringResource(R.string.wake_teach_right), color = accent)
+                    }
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Wrong) }) {
+                        Text(stringResource(R.string.wake_teach_wrong), color = accent)
+                    }
+                    // Not while sending: the generator may have the clip already, and a cancel would not take it back.
+                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, null) }) {
+                        Text(stringResource(R.string.wake_teach_discard), color = accent)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * The tray starts to come up: the apps are read again (one may have been
      * installed), so is Android's usage, and the page says where its top menu
      * ends, so the tray stops below it.
@@ -981,6 +1086,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 viewModel.setWakeThreshold(it.id, action.value.coerceIn(0.1f, EndpointWake.MAX_THRESHOLD))
             }
             is SettingsAction.WakeFrames -> settings.current?.let { viewModel.setWakeFrames(it.id, action.frames) }
+            is SettingsAction.WakeTeach -> viewModel.setTeachWake(action.on)
+            is SettingsAction.WakeTeachUrl -> viewModel.setTeachWakeUrl(action.url)
             SettingsAction.WakeFeatures -> viewModel.downloadFeatureModels()
             // A new model is for the instance shown now, whichever is shown once it is there.
             is SettingsAction.WakePhrase -> viewModel.addModelFromUrl(action.url, settings.current?.id)
@@ -1148,6 +1255,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     override fun onResume() {
         super.onResume()
+        // "Teach wake word": a clip whose ten minutes passed in deep sleep goes now, before it is shown.
+        WakeClips.check()
         refreshHomeRole()
         micGranted = hasMic()
         imeSetup = AraKeyboardSetup.state(this)

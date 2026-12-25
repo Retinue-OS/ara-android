@@ -106,6 +106,12 @@ data class WakeInfo(
     val alsoListening: List<String> = emptyList(),
     /** Frames in a row that must reach [threshold], of the instance shown. */
     val frames: Int = 1,
+    /** "Teach wake word" is on (see os.retinue.ara.wake.WakeClips). */
+    val teach: Boolean = false,
+    /** Its generator project's page address, as typed. */
+    val teachUrl: String = "",
+    /** That address names a project the shell can send to. */
+    val teachUrlValid: Boolean = false,
 )
 
 /** One phrase model of the wake phrase's list. */
@@ -282,6 +288,9 @@ data class SettingsPageState(
                 put("mode", wake.mode)
                 put("threshold", wake.threshold)
                 put("frames", wake.frames)
+                put("teach", wake.teach)
+                put("teachUrl", wake.teachUrl)
+                put("teachUrlValid", wake.teachUrlValid)
                 put("status", wake.status)
                 put("micGranted", wake.micGranted)
                 put("modelsReady", wake.modelsReady)

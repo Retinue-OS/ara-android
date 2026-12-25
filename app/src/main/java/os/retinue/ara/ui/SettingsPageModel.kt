@@ -24,6 +24,7 @@ import os.retinue.ara.wake.WakeMode
 import os.retinue.ara.wake.WakeModelEntry
 import os.retinue.ara.wake.WakeModelStatus
 import os.retinue.ara.wake.WakeStatus
+import os.retinue.ara.wake.WakeTeachLogic
 
 /** What the wake phrase's card shows, besides the stored settings. */
 internal data class WakeConditions(
@@ -87,6 +88,9 @@ internal fun settingsPageState(
             mode = shownWake.mode,
             threshold = shownWake.threshold,
             frames = shownWake.confirmFrames,
+            teach = settings.teachWake,
+            teachUrl = settings.teachWakeUrl,
+            teachUrlValid = WakeTeachLogic.parseTarget(settings.teachWakeUrl) != null,
             status = wakeStatusText(context, shownWakeStatus(wake, shown?.id, shownWake.wakeMode)),
             micGranted = wake.micGranted,
             // The shown instance's own model: one of the list, and on the phone.
@@ -140,6 +144,7 @@ private fun wakeStatusText(context: Context, status: WakeStatus): String = when 
     WakeStatus.Listening -> context.getString(R.string.wake_status_listening)
     WakeStatus.PausedForVoice -> context.getString(R.string.wake_status_paused)
     WakeStatus.PausedForOtherApp -> context.getString(R.string.wake_status_paused_other_app)
+    WakeStatus.PausedForClip -> context.getString(R.string.wake_status_paused_clip)
     is WakeStatus.Error -> context.getString(R.string.wake_status_error, status.message)
 }
 

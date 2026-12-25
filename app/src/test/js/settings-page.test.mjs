@@ -339,6 +339,14 @@ ok('the threshold slider is logarithmic towards 0.99, its dots every 0.05 growin
   }
 });
 
+ok('the teach note says what the setting lacks', () => {
+  assert.equal(L.teachNote({ teach: false }), '');
+  assert.match(L.teachNote({ teach: true, teachUrl: ' ' }), /Enter the project/);
+  assert.match(L.teachNote({ teach: true, teachUrl: 'https://x', teachUrlValid: false }), /not a project/);
+  assert.equal(L.teachNote({ teach: true, teachUrl: 'https://x/#p/a', teachUrlValid: true }), '');
+  assert.equal(L.teachNote(undefined), '');
+});
+
 ok('the frames in a row are one of 1 to 4, else 1', () => {
   assert.equal(L.wakeFrames(3), 3);
   for (const bad of [undefined, 0, 5, 'x', -1]) assert.equal(L.wakeFrames(bad), 1, String(bad));

@@ -54,6 +54,8 @@ class AraStore(context: Context) {
             fullScreenApps = p[K.fullScreenApps] ?: emptySet(),
             keepSplitInRecents = p[K.keepSplitInRecents] ?: false,
             deviceWebSettings = DeviceWebSettings.decode(p[K.deviceWebSettings]),
+            teachWake = p[K.teachWake] ?: false,
+            teachWakeUrl = p[K.teachWakeUrl] ?: "",
         )
     }
 
@@ -167,6 +169,10 @@ class AraStore(context: Context) {
     suspend fun setUpdateChannel(channel: UpdateChannel) = edit { it[K.updateChannel] = channel.key }
 
     suspend fun setSplitLaunch(on: Boolean) = edit { it[K.splitLaunch] = on }
+
+    suspend fun setTeachWake(on: Boolean) = edit { it[K.teachWake] = on }
+
+    suspend fun setTeachWakeUrl(url: String) = edit { it[K.teachWakeUrl] = url.trim() }
 
     /** Store ([on]) or forget that [key] (a [os.retinue.ara.launcher.launchKey]) opens full screen. */
     suspend fun setOpensFullScreen(key: String, on: Boolean) = edit {
@@ -289,6 +295,8 @@ class AraStore(context: Context) {
         val updateCheckedAt = longPreferencesKey("update_checked_at")
         val updateCheckedBy = stringPreferencesKey("update_checked_by")
         val splitLaunch = booleanPreferencesKey("split_launch")
+        val teachWake = booleanPreferencesKey("teach_wake")
+        val teachWakeUrl = stringPreferencesKey("teach_wake_url")
         val fullScreenApps = stringSetPreferencesKey("full_screen_apps")
         val keepSplitInRecents = booleanPreferencesKey("keep_split_in_recents")
         val healthInterval = intPreferencesKey("health_interval_minutes")

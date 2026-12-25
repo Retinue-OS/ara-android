@@ -201,6 +201,9 @@ function renderWake() {
   notes.replaceChildren(...L.wakeNotes(w).map(noteBox));
   const threshold = $('[data-wake-threshold]');
   if (document.activeElement !== threshold && Number.isFinite(w.threshold)) showThreshold(w.threshold);
+  $('[data-wake-teach]').checked = !!w.teach;
+  setValue($('[data-wake-teach-url]'), w.teachUrl || '');
+  $('[data-wake-teach-note]').textContent = L.teachNote(w);
   const frames = String(L.wakeFrames(w.frames));
   for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
@@ -602,6 +605,8 @@ $('[data-wake-threshold-number]').addEventListener('change', (e) => {
   showThreshold(v, true);
   send({ type: 'wake.threshold', value: v });
 });
+$('[data-wake-teach]').addEventListener('change', (e) => send({ type: 'wake.teach', on: e.target.checked }));
+$('[data-wake-teach-url]').addEventListener('change', (e) => send({ type: 'wake.teach.url', url: e.target.value.trim() }));
 for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });
 }
