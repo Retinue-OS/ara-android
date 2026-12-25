@@ -819,23 +819,30 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     /**
      * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
-     * a strip at the top asks whether the wake was right, with Play (to hear
-     * the clip first), Right, Wrong and Discard. It asks about the oldest clip first and says how many more
-     * wait. It sits below the status bar, over the page and the app's own pages.
+     * a strip asks whether the wake was right, with Play (to hear the clip
+     * first), Right, Wrong and Discard. It asks about the oldest clip first and
+     * says how many more wait. Like [TypingStrip] it sits at the bottom, above
+     * the launcher bar (or the keyboard), clear of the dashboard's top menu,
+     * which it would otherwise cover for up to ten minutes; while the typing
+     * strip shows, it sits above it.
      */
     @Composable
     private fun BoxScope.WakeTeachStrip() {
         val clips by WakeClips.clips.collectAsStateWithLifecycle()
         val playing by WakeClips.playing.collectAsStateWithLifecycle()
+        val typing by KeyboardRuntime.pageTyping.collectAsStateWithLifecycle()
         val clip = clips.firstOrNull() ?: return
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        // Above the typing strip while it may show (one line and a button: about 48 dp).
+        val aboveTyping = if (typing != null) 56.dp else 0.dp
         val time = remember(clip.heardAtWall) {
             java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
         }
         Surface(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                .padding(start = 16.dp, end = 16.dp, bottom = (if (imeVisible) 0.dp else LauncherBarHeight) + 8.dp + aboveTyping),
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
@@ -1211,6 +1218,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     override fun onResume() {
         super.onResume()
+        // "Teach wake word": a clip whose ten minutes passed in deep sleep goes now, before it is shown.
+        WakeClips.check()
         refreshHomeRole()
         micGranted = hasMic()
         imeSetup = AraKeyboardSetup.state(this)

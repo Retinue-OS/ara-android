@@ -121,20 +121,12 @@ class WakeListener(
             record.startRecording()
             val buf = ShortArray(WakeFeatures.CHUNK)
             // "Teach wake word" (WakeClips): the last few seconds heard, in memory only, for the clip of a wake.
-            val ring = if (WakeClips.enabled) ShortArray(WakeTeachLogic.RING_SAMPLES) else null
-            var ringPos = 0
-            var ringFilled = 0
+            val ring = if (WakeClips.enabled) WakeTeachLogic.Ring() else null
             while (running) {
                 val n = record.read(buf, 0, buf.size)
                 if (n < 0) throw IllegalStateException("Microphone read failed ($n)")
                 if (n == 0) continue
-                if (ring != null) {
-                    for (k in 0 until n) {
-                        ring[ringPos] = buf[k]
-                        ringPos = (ringPos + 1) % ring.size
-                    }
-                    ringFilled = minOf(ring.size, ringFilled + n)
-                }
+                ring?.write(buf, n)
                 var heard: String? = null
                 features.push(buf, n) { window ->
                     if (heard != null) return@push
@@ -144,7 +136,7 @@ class WakeListener(
                 val woken = heard
                 if (woken != null && running) {
                     running = false
-                    if (ring != null) WakeClips.add(WakeTeachLogic.snapshot(ring, ringPos, ringFilled))
+                    if (ring != null) WakeClips.add(ring.snapshot())
                     onDetected(woken)
                 }
             }

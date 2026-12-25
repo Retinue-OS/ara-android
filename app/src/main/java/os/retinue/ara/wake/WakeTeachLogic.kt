@@ -22,11 +22,17 @@ object WakeTeachLogic {
     const val RING_SAMPLES = WakeFeatures.SAMPLE_RATE * RING_SECONDS
 
     /**
-     * A clip of the phrase is cut to its last 2 s: the generator trains on one
-     * 2 s window per phrase clip (the first 2 s of it), and the wake comes at
-     * the phrase's end. A clip of other talk keeps all of it (it is windowed).
+     * What is uploaded: the clip's last 2 s, either way. The wake comes at the
+     * end of what triggered it. The generator trains on one 2 s window per
+     * phrase clip (its first 2 s), and cuts other talk into 2 s windows from
+     * the start, 1.5 s apart: a 3 s clip would give only its first 2 s, and
+     * the second that woke the phone would never be learned. All 3 s are kept
+     * on the phone, to be heard.
      */
-    const val POSITIVE_SAMPLES = WakeFeatures.SAMPLE_RATE * 2
+    const val UPLOAD_SAMPLES = WakeFeatures.SAMPLE_RATE * 2
+
+    /** After an upload failed, the clip waits at least this long for another try. */
+    const val RETRY_GRACE_MS = 2 * 60 * 1000L
 
     /** How long a clip waits for the user's answer before it is deleted. */
     const val KEEP_MS = 10 * 60 * 1000L
@@ -84,9 +90,29 @@ object WakeTeachLogic {
         Wrong("negative"),
     }
 
-    /** The part of [clip] that is uploaded for [verdict] (see [POSITIVE_SAMPLES]). */
-    fun samplesFor(verdict: Verdict, clip: ShortArray): ShortArray =
-        if (verdict == Verdict.Right && clip.size > POSITIVE_SAMPLES) clip.copyOfRange(clip.size - POSITIVE_SAMPLES, clip.size) else clip
+    /** The part of [clip] that is uploaded (see [UPLOAD_SAMPLES]); the same for either verdict. */
+    fun uploadSamples(clip: ShortArray): ShortArray =
+        if (clip.size > UPLOAD_SAMPLES) clip.copyOfRange(clip.size - UPLOAD_SAMPLES, clip.size) else clip
+
+    /**
+     * The audio heard last, as the listener keeps it while "Teach wake word"
+     * is on: [write] each read, [snapshot] at a wake. Audio thread only.
+     */
+    class Ring(size: Int = RING_SAMPLES) {
+        private val buf = ShortArray(size)
+        private var pos = 0
+        private var filled = 0
+
+        fun write(pcm: ShortArray, count: Int = pcm.size) {
+            for (k in 0 until count) {
+                buf[pos] = pcm[k]
+                pos = (pos + 1) % buf.size
+            }
+            filled = minOf(buf.size, filled + count)
+        }
+
+        fun snapshot(): ShortArray = snapshot(buf, pos, filled)
+    }
 
     /** [pcm] as a 16-bit mono WAV file at [sampleRate]. */
     fun wav(pcm: ShortArray, sampleRate: Int = WakeFeatures.SAMPLE_RATE): ByteArray {
@@ -123,7 +149,7 @@ object WakeTeachLogic {
         return out
     }
 
-    /** The clips still waiting at [now]: not older than [KEEP_MS], the newest [MAX_PENDING]. */
-    fun <C> pending(clips: List<C>, now: Long, heardAt: (C) -> Long): List<C> =
-        clips.filter { now - heardAt(it) in 0 until KEEP_MS }.takeLast(MAX_PENDING)
+    /** The clips still waiting at [now]: not past their [expiresAt], the newest [MAX_PENDING]. */
+    fun <C> pending(clips: List<C>, now: Long, expiresAt: (C) -> Long): List<C> =
+        clips.filter { now < expiresAt(it) }.takeLast(MAX_PENDING)
 }
