@@ -56,6 +56,7 @@ class AraStore(context: Context) {
             deviceWebSettings = DeviceWebSettings.decode(p[K.deviceWebSettings]),
             teachWake = p[K.teachWake] ?: false,
             teachWakeUrl = p[K.teachWakeUrl] ?: "",
+            teachWakeKeepHours = p[K.teachWakeKeepHours] ?: 24,
         )
     }
 
@@ -173,6 +174,8 @@ class AraStore(context: Context) {
     suspend fun setTeachWake(on: Boolean) = edit { it[K.teachWake] = on }
 
     suspend fun setTeachWakeUrl(url: String) = edit { it[K.teachWakeUrl] = url.trim() }
+
+    suspend fun setTeachWakeKeepHours(hours: Int) = edit { it[K.teachWakeKeepHours] = hours }
 
     /** Store ([on]) or forget that [key] (a [os.retinue.ara.launcher.launchKey]) opens full screen. */
     suspend fun setOpensFullScreen(key: String, on: Boolean) = edit {
@@ -297,6 +300,7 @@ class AraStore(context: Context) {
         val splitLaunch = booleanPreferencesKey("split_launch")
         val teachWake = booleanPreferencesKey("teach_wake")
         val teachWakeUrl = stringPreferencesKey("teach_wake_url")
+        val teachWakeKeepHours = intPreferencesKey("teach_wake_keep_hours")
         val fullScreenApps = stringSetPreferencesKey("full_screen_apps")
         val keepSplitInRecents = booleanPreferencesKey("keep_split_in_recents")
         val healthInterval = intPreferencesKey("health_interval_minutes")

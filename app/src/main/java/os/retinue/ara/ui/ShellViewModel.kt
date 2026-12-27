@@ -331,6 +331,7 @@ class ShellViewModel(app: Application) : AndroidViewModel(app) {
     fun setSplitLaunch(on: Boolean) = viewModelScope.launch { store.setSplitLaunch(on) }
     fun setTeachWake(on: Boolean) = viewModelScope.launch { store.setTeachWake(on) }
     fun setTeachWakeUrl(url: String) = viewModelScope.launch { store.setTeachWakeUrl(url) }
+    fun setTeachWakeKeepHours(hours: Int) = viewModelScope.launch { store.setTeachWakeKeepHours(hours) }
     fun setOpensFullScreen(key: String, on: Boolean) = viewModelScope.launch { store.setOpensFullScreen(key, on) }
     fun setKeepSplitInRecents(on: Boolean) = viewModelScope.launch { store.setKeepSplitInRecents(on) }
 

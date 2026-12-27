@@ -148,6 +148,9 @@ details.advanced[open] summary { margin-bottom: 6px; }
 .endpoint .state { color: var(--muted); font-size: .85rem; white-space: nowrap; }
 .endpoint .state.background { color: var(--fg); }
 .endpoint .btn { min-height: 36px; padding: 0 12px; }
+.endpoint.clip { flex-wrap: wrap; }
+.endpoint.clip .actions { flex-wrap: wrap; }
+.endpoint.clip.silent .summary { color: var(--accent); }
 
 .card h4.sub { font-size: .9rem; font-weight: 600; margin: 14px 0 4px; }
 .endpoint.model { flex-wrap: wrap; }

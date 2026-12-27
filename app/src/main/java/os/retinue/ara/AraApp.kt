@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import os.retinue.ara.apps.ReminderRuntime
 import os.retinue.ara.data.AraStore
+import os.retinue.ara.data.DeviceWebSettings
 import os.retinue.ara.health.HealthSyncRuntime
 import os.retinue.ara.keyboard.KeyboardRuntime
 import os.retinue.ara.update.UpdateRuntime
@@ -47,9 +48,14 @@ class AraApp : Application() {
             }
             launch {
                 store.settings
-                    .map { Triple(it.teachWake, it.teachWakeUrl, it.certificateAlias) }
+                    .map {
+                        TeachConfig(
+                            it.teachWake, it.teachWakeUrl, it.certificateAlias, it.teachWakeKeepHours,
+                            it.deviceWebSettings[DeviceWebSettings.NO_SPEECH_KEY]?.toLongOrNull()?.coerceIn(2_000L, 30_000L) ?: 8_000L,
+                        )
+                    }
                     .distinctUntilChanged()
-                    .collect { (on, url, alias) -> WakeClips.configure(on, url, alias) }
+                    .collect { c -> WakeClips.configure(c.on, c.url, c.alias, c.keepHours, c.noSpeechMs) }
             }
             store.settings
                 // Each instance shown or working in the background listens for its own phrase.
@@ -59,3 +65,6 @@ class AraApp : Application() {
         }
     }
 }
+
+/** What "Teach wake word" depends on (WakeClips.configure). */
+private data class TeachConfig(val on: Boolean, val url: String, val alias: String?, val keepHours: Int, val noSpeechMs: Long)

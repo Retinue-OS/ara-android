@@ -94,12 +94,33 @@ class WakeTeachLogicTest {
     }
 
     @Test
-    fun clipsWaitUntilTheirTimeAndNoMoreThanTwenty() {
-        val keep = WakeTeachLogic.KEEP_MS
+    fun clipsWaitUntilTheirTimeAndNoMoreThanFifty() {
         // Expiry times: one past, two still waiting.
-        val expires = listOf(keep, keep + 1_000L, 2 * keep)
-        assertEquals(listOf(keep + 1_000L, 2 * keep), WakeTeachLogic.pending(expires, keep + 500) { it })
-        val many = (100L..124L).toList()
-        assertEquals((105L..124L).toList(), WakeTeachLogic.pending(many, 30L) { it })
+        assertEquals(listOf(2_000L, 3_000L), WakeTeachLogic.pending(listOf(1_000L, 2_000L, 3_000L), 1_500L) { it })
+        val many = (100L..159L).toList()
+        assertEquals((110L..159L).toList(), WakeTeachLogic.pending(many, 30L) { it })
+    }
+
+    @Test
+    fun theKeepTimeIsOneOfTheChoicesADayByDefault() {
+        assertEquals(3_600_000L, WakeTeachLogic.keepMs(1))
+        assertEquals(24 * 3_600_000L, WakeTeachLogic.keepMs(24))
+        assertEquals(168 * 3_600_000L, WakeTeachLogic.keepMs(168))
+        for (bad in listOf(0, 5, -1, 10_000)) assertEquals(24 * 3_600_000L, WakeTeachLogic.keepMs(bad), bad.toString())
+    }
+
+    @Test
+    fun aWakeIsSilentWhenThePageGaveTheMicBackWithinItsNoSpeechWindow() {
+        val wake = 1_000_000L
+        val noSpeech = 8_000L
+        // The page took the mic 2 s after the wake and gave it back when its window closed.
+        assertEquals(true, WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 2_000 + noSpeech + 500, noSpeech))
+        // It held on through a take and Ara's answer: speech followed.
+        assertEquals(false, WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 40_000, noSpeech))
+        // A longer window (the user's setting) counts too.
+        assertEquals(true, WakeTeachLogic.silentAfter(wake, wake, wake + 20_000, 20_000))
+        // The page took the mic long after the wake, or before it: unknown.
+        assertNull(WakeTeachLogic.silentAfter(wake, wake + 60_000, wake + 61_000, noSpeech))
+        assertNull(WakeTeachLogic.silentAfter(wake, wake - 1, wake + 5_000, noSpeech))
     }
 }

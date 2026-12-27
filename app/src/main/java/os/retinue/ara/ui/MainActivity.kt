@@ -818,24 +818,16 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     }
 
     /**
-     * "Teach wake word" (WakeClips): while a wake's clip waits for an answer,
-     * a strip asks whether the wake was right, with Play (to hear the clip
-     * first), Right, Wrong and Discard. It asks about the oldest clip first and
-     * says how many more wait. It sits at the bottom right, above the launcher
-     * bar, clear of the dashboard's top menu; as it may wait ten minutes, it
-     * folds into a small chip (tap to open it again, Hide to fold it), and it
-     * is folded while the keyboard is up, where the field typed in is. While
-     * the typing strip shows, it sits above it.
+     * "Teach wake word" (WakeClips): while clips wait for an answer, a small
+     * chip at the bottom right, above the launcher bar, says how many; a tap
+     * opens the settings at their list, where each is played and answered.
+     * Quiet on purpose: wakes come at night, and the clips wait for the morning.
+     * Hidden while the keyboard is up; above the typing strip while that shows.
      */
     @Composable
     private fun BoxScope.WakeTeachStrip() {
         val clips by WakeClips.clips.collectAsStateWithLifecycle()
-        val playing by WakeClips.playing.collectAsStateWithLifecycle()
         val typing by KeyboardRuntime.pageTyping.collectAsStateWithLifecycle()
-        val clip = clips.firstOrNull() ?: return
-        var folded by remember { mutableStateOf(false) }
-        // A new wake opens it again.
-        LaunchedEffect(clips.lastOrNull()?.id) { folded = false }
         // Above the typing strip while it shows (as long as TypingStrip itself does).
         var typingShown by remember { mutableStateOf(false) }
         LaunchedEffect(typing) {
@@ -847,75 +839,23 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 typingShown = false
             }
         }
+        if (clips.isEmpty() || showSettings) return
         if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
-        val time = remember(clip.heardAtWall) {
-            java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(clip.heardAtWall))
-        }
-        val place = Modifier
-            .align(Alignment.BottomEnd)
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, bottom = LauncherBarHeight + 8.dp + (if (typingShown) 56.dp else 0.dp))
-        val accent = MaterialTheme.colorScheme.inversePrimary
-        if (folded) {
-            Surface(
-                onClick = { folded = false },
-                modifier = place,
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shadowElevation = 6.dp,
-            ) {
-                Text(
-                    stringResource(R.string.wake_teach_chip, clips.size),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                )
-            }
-            return
-        }
         Surface(
-            modifier = place,
-            shape = RoundedCornerShape(24.dp),
+            onClick = { openSettingsPage(AppPage.startUrl(section = AppPage.SECTION_WAKE_CLIPS)) },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(start = 16.dp, end = 16.dp, bottom = LauncherBarHeight + 8.dp + (if (typingShown) 56.dp else 0.dp)),
+            shape = RoundedCornerShape(20.dp),
             color = MaterialTheme.colorScheme.inverseSurface,
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             shadowElevation = 6.dp,
         ) {
-            Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp)) {
-                val more = clips.size - 1
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        when {
-                            clip.sending -> stringResource(R.string.wake_teach_sending)
-                            clip.error != null -> stringResource(R.string.wake_teach_failed, clip.error)
-                            more > 0 -> stringResource(R.string.wake_teach_question_more, time, more)
-                            else -> stringResource(R.string.wake_teach_question, time)
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    TextButton(onClick = { folded = true }) {
-                        Text(stringResource(R.string.wake_teach_hide), color = accent)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { WakeClips.togglePlay(clip.id) }) {
-                        Text(
-                            stringResource(if (playing == clip.id) R.string.wake_teach_stop else R.string.wake_teach_play),
-                            color = accent,
-                        )
-                    }
-                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Right) }) {
-                        Text(stringResource(R.string.wake_teach_right), color = accent)
-                    }
-                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, WakeTeachLogic.Verdict.Wrong) }) {
-                        Text(stringResource(R.string.wake_teach_wrong), color = accent)
-                    }
-                    // Not while sending: the generator may have the clip already, and a cancel would not take it back.
-                    TextButton(enabled = !clip.sending, onClick = { WakeClips.answer(clip.id, null) }) {
-                        Text(stringResource(R.string.wake_teach_discard), color = accent)
-                    }
-                }
-            }
+            Text(
+                stringResource(R.string.wake_teach_chip, clips.size),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            )
         }
     }
 
@@ -1000,6 +940,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         val modelMessage by viewModel.modelMessage.collectAsStateWithLifecycle()
         val wakeStatus by viewModel.wakeStatus.collectAsStateWithLifecycle()
         val wakeListening by WakeRuntime.listening.collectAsStateWithLifecycle()
+        val wakeClips by WakeClips.clips.collectAsStateWithLifecycle()
+        val playingClip by WakeClips.playing.collectAsStateWithLifecycle()
         val update by UpdateRuntime.state.collectAsStateWithLifecycle()
         val health by HealthSyncRuntime.status.collectAsStateWithLifecycle()
         val usageAccess by viewModel.usageAccess.collectAsStateWithLifecycle()
@@ -1024,6 +966,8 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 modelBusyId = modelBusyId,
                 modelMessage = modelMessage,
                 listening = wakeListening,
+                clips = wakeClips,
+                playingClip = playingClip,
             ),
             update = update,
             installAllowed = installAllowed,
@@ -1088,6 +1032,17 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             is SettingsAction.WakeFrames -> settings.current?.let { viewModel.setWakeFrames(it.id, action.frames) }
             is SettingsAction.WakeTeach -> viewModel.setTeachWake(action.on)
             is SettingsAction.WakeTeachUrl -> viewModel.setTeachWakeUrl(action.url)
+            is SettingsAction.WakeTeachKeep -> viewModel.setTeachWakeKeepHours(action.hours)
+            is SettingsAction.WakeClipPlay -> WakeClips.togglePlay(action.id)
+            is SettingsAction.WakeClipAnswer -> WakeClips.answer(
+                action.id,
+                when (action.answer) {
+                    "right" -> WakeTeachLogic.Verdict.Right
+                    "wrong" -> WakeTeachLogic.Verdict.Wrong
+                    else -> null
+                },
+            )
+            SettingsAction.WakeClipsSilentWrong -> WakeClips.answerSilentWrong()
             SettingsAction.WakeFeatures -> viewModel.downloadFeatureModels()
             // A new model is for the instance shown now, whichever is shown once it is there.
             is SettingsAction.WakePhrase -> viewModel.addModelFromUrl(action.url, settings.current?.id)
