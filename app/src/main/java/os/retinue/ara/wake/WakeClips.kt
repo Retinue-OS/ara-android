@@ -391,14 +391,18 @@ object WakeClips {
 
     private val writeLock = Any()
 
-    private fun write(seq: Int, text: String) = synchronized(writeLock) {
-        if (seq != saveSeq.get()) return
-        val f = File(dir(), INDEX)
-        val tmp = File(dir(), "$INDEX.tmp")
-        runCatching {
-            tmp.writeText(text)
-            if (!tmp.renameTo(f)) throw java.io.IOException("rename failed")
-        }.onFailure { Log.w(TAG, "could not save the clip list", it) }
+    private fun write(seq: Int, text: String) {
+        synchronized(writeLock) {
+            if (seq != saveSeq.get()) return
+            val f = File(dir(), INDEX)
+            val tmp = File(dir(), "$INDEX.tmp")
+            try {
+                tmp.writeText(text)
+                if (!tmp.renameTo(f)) throw java.io.IOException("rename failed")
+            } catch (e: Exception) {
+                Log.w(TAG, "could not save the clip list", e)
+            }
+        }
     }
 
     /** The stored list, without entries whose file is gone; files no entry names are deleted. IO. */
