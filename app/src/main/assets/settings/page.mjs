@@ -95,7 +95,7 @@ function openFromHash() {
     openEditor(L.newDraft(newId()));
   } else if (hash === '#wake-clips') {
     const section = $('[data-wake-clips-section]');
-    if (section && !section.hidden) section.scrollIntoView({ block: 'start' });
+    if (section && !section.hidden && !$('[data-wake-card]').hidden) section.scrollIntoView({ block: 'start' });
   } else if (hash.startsWith('#edit=')) {
     const id = decodeURIComponent(hash.slice('#edit='.length));
     const row = (state.endpoints || []).find((r) => r.id === id);

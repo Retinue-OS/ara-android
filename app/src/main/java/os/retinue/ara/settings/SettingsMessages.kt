@@ -15,6 +15,7 @@ import os.retinue.ara.net.CertificateImport
 import os.retinue.ara.ui.EndpointDraft
 import os.retinue.ara.update.UpdateChannel
 import os.retinue.ara.wake.WakeMode
+import os.retinue.ara.wake.WakeTeachLogic
 
 /** An endpoint as the settings page's editor sends it for saving (see [SettingsMessages.toEndpointDraft]). */
 data class PageDraft(
@@ -223,7 +224,7 @@ object SettingsMessages {
             "wake.teach.url" -> SettingsAction.WakeTeachUrl(obj.text("url", MAX_URL) ?: return null)
             "wake.teach.keep" -> {
                 val v = obj.num("hours")?.takeIf { it.isFinite() } ?: return null
-                SettingsAction.WakeTeachKeep(v.toInt())
+                SettingsAction.WakeTeachKeep(v.toInt().takeIf { it in WakeTeachLogic.KEEP_CHOICES } ?: return null)
             }
             "wake.clip.play" -> SettingsAction.WakeClipPlay(obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null)
             "wake.clip.answer" -> {

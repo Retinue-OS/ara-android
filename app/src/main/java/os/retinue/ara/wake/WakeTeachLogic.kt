@@ -57,7 +57,15 @@ object WakeTeachLogic {
      * [VOICE_MARGIN_MS] as silence: a hint for the list, never a verdict.
      */
     const val VOICE_START_MS = 20_000L
-    const val VOICE_MARGIN_MS = 3_000L
+    const val VOICE_MARGIN_MS = 5_000L
+
+    /**
+     * A wake the page never took up: no voice conversation began within
+     * [UNANSWERED_MS] (the shell's own window for handing a wake on, 60 s),
+     * typically at night, phone locked, nobody reaching for it. Counted as
+     * silent too: nothing was said to Ara after it.
+     */
+    const val UNANSWERED_MS = 60_000L
 
     /** The `setting` the generator stores with each upload, so the clips can be told apart there. */
     const val SETTING = "ara-wake"
@@ -176,7 +184,14 @@ object WakeTeachLogic {
      */
     fun silentAfter(wakeAt: Long, voiceOn: Long, voiceOff: Long, noSpeechMs: Long): Boolean? {
         if (voiceOn < wakeAt || voiceOn - wakeAt > VOICE_START_MS || voiceOff < voiceOn) return null
-        return voiceOff - voiceOn <= noSpeechMs + VOICE_MARGIN_MS
+        val held = voiceOff - voiceOn
+        return when {
+            held <= noSpeechMs + VOICE_MARGIN_MS -> true
+            // Well beyond the window: a take, and Ara's answer.
+            held >= 2 * noSpeechMs + 3 * VOICE_MARGIN_MS -> false
+            // In between (a slow start, an answer cut short): cannot be told.
+            else -> null
+        }
     }
 
     /** The clips still waiting at [now]: not past their [expiresAt], the newest [MAX_PENDING]. */

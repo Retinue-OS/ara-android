@@ -52,9 +52,18 @@ object WakeClips {
         val id: String,
         /** Wall-clock time of the wake (ms). */
         val heardAt: Long,
-        /** Wall-clock time (ms) after which it is deleted unanswered. */
-        val expiresAt: Long,
-        /** True: no speech followed (likely false); false: speech did; null: unknown. */
+        /**
+         * After a failed upload: kept at least until then (wall-clock ms) for
+         * another try, whatever the keep time says; 0 otherwise. Expiry itself
+         * is [heardAt] plus the keep time chosen now (see [expiresAt]), so a
+         * shorter choice applies to the clips waiting too.
+         */
+        val retryUntil: Long = 0L,
+        /**
+         * True: nothing was said to Ara after the wake (no voice conversation
+         * began within a minute, or it closed without speech), a likely false
+         * wake; false: speech followed; null: unknown.
+         */
         val silent: Boolean? = null,
         /** An upload of it is under way (not stored: an upload does not outlive the process). */
         @Transient val sending: Boolean = false,
@@ -82,6 +91,14 @@ object WakeClips {
 
     private val expire = Runnable { prune() }
 
+    /** No voice conversation within [WakeTeachLogic.UNANSWERED_MS] of the last wake: it counts as silent. */
+    private val unanswered = Runnable {
+        val (id, _) = lastWake ?: return@Runnable
+        if (voiceOnAt != null) return@Runnable
+        lastWake = null
+        markSilent(id, true)
+    }
+
     private var player: MediaPlayer? = null
     private val _playing = MutableStateFlow<String?>(null)
 
@@ -98,26 +115,33 @@ object WakeClips {
     private var lastWake: Pair<String, Long>? = null
     private var voiceOnAt: Long? = null
 
-    /** [configure] has run once: [enabled] says what the setting is. */
-    private var configured = false
-
     fun init(context: Context) {
         app = context.applicationContext
         // Clips of builds that kept them in the cache only: their answer can no longer come.
         File(app.cacheDir, DIR).deleteRecursively()
-        scope.launch {
-            val stored = withContext(Dispatchers.IO) { load() }
-            // A wake heard while loading comes after these.
-            set(stored.filter { it.id !in _clips.value.map { c -> c.id } } + _clips.value)
-            // Switched off while loading: what was loaded goes too.
-            if (configured && !enabled) clear() else prune()
-        }
+        // At most 50 small entries: read before anything can add, prune or save, so no
+        // early write can replace the stored list, nor its files be taken for strays.
+        val stored = load()
+        loaded = true
+        _clips.value = stored
+        // Pruned once the settings say how long clips wait (configure), not with a default before.
     }
+
+    /** [configure] has run: the keep time is the user's, so expiry may delete. */
+    private var configured = false
+
+    /** The stored list has been read ([init]): only then is it saved, and are files cleaned up. */
+    @Volatile private var loaded = false
+
+    /** When clip [c] is deleted unanswered (wall-clock ms). */
+    private fun expiresAt(c: Clip): Long = maxOf(c.heardAt + keepMs, c.retryUntil)
 
     /**
      * The setting: on with a project, the client certificate (KeyChain alias)
      * of the endpoint shown, how long clips wait, and the page's no-speech
-     * window. Off deletes every clip waiting and cancels uploads.
+     * window. Switched off, every clip waiting is deleted and uploads are
+     * cancelled; with an address that names no project, no new clips are kept
+     * and none sent, but those waiting stay.
      */
     fun configure(on: Boolean, url: String?, alias: String?, keepHours: Int, noSpeech: Long) = onMain {
         target = if (on) WakeTeachLogic.parseTarget(url) else null
@@ -127,7 +151,8 @@ object WakeClips {
         val was = enabled
         configured = true
         enabled = target != null
-        if (!enabled) clear() else if (::app.isInitialized) prune()
+        // Only switching off deletes the clips: a mistyped address keeps them (and sends none).
+        if (!on) clear() else if (::app.isInitialized) prune()
         // The listener sets up its audio ring when it starts: start it afresh.
         if (was != enabled) WakeRuntime.refresh()
     }
@@ -142,6 +167,8 @@ object WakeClips {
             // On the main thread before the write: the page's voice flag may come while it runs.
             lastWake = id to now
             voiceOnAt = null
+            main.removeCallbacks(unanswered)
+            main.postDelayed(unanswered, WakeTeachLogic.UNANSWERED_MS)
             val written = withContext(Dispatchers.IO) {
                 runCatching { file.writeBytes(WakeTeachLogic.wav(pcm)) }
                     .onFailure { Log.w(TAG, "could not keep the wake's audio", it) }
@@ -152,7 +179,7 @@ object WakeClips {
             // The voice flag may have come and gone during the write: its verdict is applied now.
             val silent = pendingSilent?.takeIf { it.first == id }?.second
             pendingSilent = null
-            set(_clips.value + Clip(id, now, expiresAt = now + keepMs, silent = silent))
+            set(_clips.value + Clip(id, now, silent = silent))
             prune()
         }
     }
@@ -166,12 +193,17 @@ object WakeClips {
         val now = System.currentTimeMillis()
         if (active) {
             if (voiceOnAt == null) voiceOnAt = now
+            main.removeCallbacks(unanswered)
             return@onMain
         }
         val on = voiceOnAt ?: return@onMain
         lastWake = null
         voiceOnAt = null
         val silent = WakeTeachLogic.silentAfter(wakeAt, on, now, noSpeechMs) ?: return@onMain
+        markSilent(id, silent)
+    }
+
+    private fun markSilent(id: String, silent: Boolean) {
         if (_clips.value.any { it.id == id }) update(id) { it.copy(silent = silent) } else pendingSilent = id to silent
     }
 
@@ -199,15 +231,23 @@ object WakeClips {
     fun answerSilentWrong() = onMain {
         prune()
         val t = target ?: return@onMain
-        _clips.value.filter { it.silent == true && !it.sending }.forEach { send(it, t, WakeTeachLogic.Verdict.Wrong) }
+        val ids = _clips.value.filter { it.silent == true && !it.sending }.map { it.id }
+        if (ids.isEmpty()) return@onMain
+        ids.forEach { id -> update(id) { it.copy(sending = true, error = null) } }
+        scope.launch {
+            for (id in ids) {
+                val clip = _clips.value.firstOrNull { it.id == id } ?: continue
+                send(clip, t, WakeTeachLogic.Verdict.Wrong).join()
+            }
+        }
     }
 
-    private fun send(clip: Clip, t: WakeTeachLogic.Target, verdict: WakeTeachLogic.Verdict) {
+    private fun send(clip: Clip, t: WakeTeachLogic.Target, verdict: WakeTeachLogic.Verdict): kotlinx.coroutines.Job {
         val id = clip.id
         val alias = certificateAlias
         verdicts[id] = verdict
         update(id) { it.copy(sending = true, error = null) }
-        scope.launch {
+        return scope.launch {
             val error = withContext(Dispatchers.IO) { upload(id, t, alias, file(id)) }
             synchronized(calls) { calls.remove(id) }
             verdicts.remove(id)
@@ -218,7 +258,7 @@ object WakeClips {
             } else {
                 // Another try gets a little time, also when the clip would have expired meanwhile.
                 val grace = System.currentTimeMillis() + WakeTeachLogic.RETRY_GRACE_MS
-                update(id) { it.copy(sending = false, error = error, expiresAt = maxOf(it.expiresAt, grace)) }
+                update(id) { it.copy(sending = false, error = error, retryUntil = grace) }
             }
         }
     }
@@ -317,34 +357,41 @@ object WakeClips {
     }
 
     private fun prune() {
-        if (!::app.isInitialized) return
+        if (!::app.isInitialized || !configured) return
         val now = System.currentTimeMillis()
         // An upload under way finishes first: its answer was given in time.
-        val keep = WakeTeachLogic.pending(_clips.value, now) { it.expiresAt }.toSet() + _clips.value.filter { it.sending }
+        // A clip from the future (the clock was set back) would never expire: it goes now.
+        val current = _clips.value.filter { it.heardAt <= now + 60_000L }
+        val keep = WakeTeachLogic.pending(current, now) { expiresAt(it) }.toSet() + _clips.value.filter { it.sending }
         _clips.value.filter { it !in keep }.forEach { drop(it) }
         set(_clips.value, pruned = true)
     }
 
     private fun set(clips: List<Clip>, pruned: Boolean = false) {
+        if (!::app.isInitialized) return
         _clips.value = clips
         save(clips)
         main.removeCallbacks(expire)
         if (!pruned && clips.size > WakeTeachLogic.MAX_PENDING) return prune()
-        val next = clips.filter { !it.sending }.minOfOrNull { it.expiresAt } ?: return
+        val next = clips.filter { !it.sending }.minOfOrNull { expiresAt(it) }
+        // Also when the process is gone or the phone sleeps: an alarm starts the app, whose init prunes.
+        WakeClipsExpiry.schedule(app, next)
+        next ?: return
         main.postDelayed(expire, (next - System.currentTimeMillis()).coerceIn(0, 3_600_000L))
     }
 
     /** The list, written on IO; only the latest write is made (each carries the whole list). */
     private val saveSeq = java.util.concurrent.atomic.AtomicInteger()
     private fun save(clips: List<Clip>) {
-        if (!::app.isInitialized) return
+        if (!::app.isInitialized || !loaded) return
         val seq = saveSeq.incrementAndGet()
         val text = json.encodeToString(ListSerializer(Clip.serializer()), clips)
         scope.launch(Dispatchers.IO) { write(seq, text) }
     }
 
-    @Synchronized
-    private fun write(seq: Int, text: String) {
+    private val writeLock = Any()
+
+    private fun write(seq: Int, text: String) = synchronized(writeLock) {
         if (seq != saveSeq.get()) return
         val f = File(dir(), INDEX)
         val tmp = File(dir(), "$INDEX.tmp")
@@ -360,8 +407,9 @@ object WakeClips {
             json.decodeFromString(ListSerializer(Clip.serializer()), File(dir(), INDEX).readText())
         }.getOrDefault(emptyList())
         val known = list.filter { file(it.id).exists() }
-        val names = known.map { file(it.id).name }.toSet() + INDEX
-        dir().listFiles()?.filter { it.name !in names }?.forEach { it.delete() }
+        val names = known.map { file(it.id).name }.toSet()
+        // A clip file no entry names: written by a process that died before saving the list.
+        dir().listFiles()?.filter { it.name.endsWith(".wav") && it.name !in names }?.forEach { it.delete() }
         return known
     }
 

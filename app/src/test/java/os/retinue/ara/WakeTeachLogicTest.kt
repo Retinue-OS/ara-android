@@ -113,10 +113,13 @@ class WakeTeachLogicTest {
     fun aWakeIsSilentWhenThePageGaveTheMicBackWithinItsNoSpeechWindow() {
         val wake = 1_000_000L
         val noSpeech = 8_000L
-        // The page took the mic 2 s after the wake and gave it back when its window closed.
-        assertEquals(true, WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 2_000 + noSpeech + 500, noSpeech))
+        // The page took the mic 2 s after the wake and gave it back when its window closed
+        // (with some of its own start-up, a thread to load, the chime, inside the margin).
+        assertEquals(true, WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 2_000 + noSpeech + 4_000, noSpeech))
         // It held on through a take and Ara's answer: speech followed.
         assertEquals(false, WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 40_000, noSpeech))
+        // In between: a slow start or an answer cut short cannot be told apart.
+        assertNull(WakeTeachLogic.silentAfter(wake, wake + 2_000, wake + 2_000 + noSpeech + 10_000, noSpeech))
         // A longer window (the user's setting) counts too.
         assertEquals(true, WakeTeachLogic.silentAfter(wake, wake, wake + 20_000, 20_000))
         // The page took the mic long after the wake, or before it: unknown.

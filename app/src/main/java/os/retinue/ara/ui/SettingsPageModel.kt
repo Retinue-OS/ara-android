@@ -74,7 +74,10 @@ internal fun settingsPageState(
     val shownWake = shown?.wake ?: EndpointWake.OFF
     // Weekday and time in the phone's language: a list of a day or a week reads by them.
     val clipTime = java.text.SimpleDateFormat(
-        android.text.format.DateFormat.getBestDateTimePattern(java.util.Locale.getDefault(), "EEEHHmm"),
+        android.text.format.DateFormat.getBestDateTimePattern(
+            java.util.Locale.getDefault(),
+            if (android.text.format.DateFormat.is24HourFormat(context)) "EEEHHmm" else "EEEhmma",
+        ),
         java.util.Locale.getDefault(),
     )
     val labels = EndpointLabels.labels(settings.endpoints)

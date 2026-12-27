@@ -822,7 +822,10 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
      * chip at the bottom right, above the launcher bar, says how many; a tap
      * opens the settings at their list, where each is played and answered.
      * Quiet on purpose: wakes come at night, and the clips wait for the morning.
-     * Hidden while the keyboard is up; above the typing strip while that shows.
+     * × hides it until the next wake (the list keeps the clips). Hidden while
+     * the keyboard is up, the settings are open or the phone is locked (a
+     * wake shows the shell over the lock screen); above the typing strip
+     * while that shows.
      */
     @Composable
     private fun BoxScope.WakeTeachStrip() {
@@ -839,7 +842,12 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                 typingShown = false
             }
         }
-        if (clips.isEmpty() || showSettings) return
+        // × hides it until the next wake: the clips stay in the list (settings, wake card).
+        var hiddenUntil by remember { mutableStateOf<String?>(null) }
+        val newest = clips.lastOrNull()?.id
+        if (clips.isEmpty() || showSettings || hiddenUntil == newest) return
+        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        if (locked) return
         if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
         Surface(
             onClick = { openSettingsPage(AppPage.startUrl(section = AppPage.SECTION_WAKE_CLIPS)) },
@@ -852,10 +860,15 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             contentColor = MaterialTheme.colorScheme.inverseOnSurface,
             shadowElevation = 6.dp,
         ) {
-            Text(
-                stringResource(R.string.wake_teach_chip, clips.size),
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.wake_teach_chip, clips.size),
+                    modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
+                )
+                TextButton(onClick = { hiddenUntil = newest }) {
+                    Text("×", color = MaterialTheme.colorScheme.inverseOnSurface)
+                }
+            }
         }
     }
 
