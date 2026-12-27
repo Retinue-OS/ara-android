@@ -36,7 +36,8 @@ import java.util.concurrent.TimeUnit
  * project with the client certificate of the endpoint shown and deletes it
  * once the generator has it; Discard deletes it; unanswered, it is deleted
  * when its time is up. A clip after which the page's voice conversation heard
- * no speech is marked silent, a likely false wake. Nothing is uploaded
+ * no speech is marked silent, a likely false wake; one no conversation
+ * followed at all is marked unanswered, a weaker hint. Nothing is uploaded
  * without a tap. The clips and their list survive a restart of the app or the
  * phone; times are wall-clock. Main thread, except file work and uploads.
  */
@@ -60,11 +61,18 @@ object WakeClips {
          */
         val retryUntil: Long = 0L,
         /**
-         * True: nothing was said to Ara after the wake (no voice conversation
-         * began within a minute, or it closed without speech), a likely false
-         * wake; false: speech followed; null: unknown.
+         * True: the voice conversation the wake opened closed without speech,
+         * a likely false wake; false: speech followed; null: unknown.
          */
         val silent: Boolean? = null,
+        /**
+         * No voice conversation began within a few minutes of the wake: the
+         * wake never reached the page (the phone stayed locked, nobody reached
+         * for it). A hint of its own, weaker than [silent]: also a wake nobody
+         * could answer (notifications off, the phone out of reach) looks so,
+         * so "Mark all silent ones Wrong" leaves these out.
+         */
+        val unanswered: Boolean = false,
         /** An upload of it is under way (not stored: an upload does not outlive the process). */
         @Transient val sending: Boolean = false,
         /** Why the last upload failed (the clip stays for another try), or null. */
@@ -91,12 +99,15 @@ object WakeClips {
 
     private val expire = Runnable { prune() }
 
-    /** No voice conversation within [WakeTeachLogic.UNANSWERED_MS] of the last wake: it counts as silent. */
+    /**
+     * No voice conversation within [WakeTeachLogic.UNANSWERED_MS] of the last
+     * wake: it is marked unanswered. The wake stays the one a later voice flag
+     * speaks for, which then replaces the mark.
+     */
     private val unanswered = Runnable {
         val (id, _) = lastWake ?: return@Runnable
         if (voiceOnAt != null) return@Runnable
-        lastWake = null
-        markSilent(id, true)
+        mark(id) { it.copy(unanswered = true) }
     }
 
     private var player: MediaPlayer? = null
@@ -177,9 +188,10 @@ object WakeClips {
             // Switched off while writing: the clip goes at once.
             if (!written || !enabled) return@launch run { file.delete() }
             // The voice flag may have come and gone during the write: its verdict is applied now.
-            val silent = pendingSilent?.takeIf { it.first == id }?.second
-            pendingSilent = null
-            set(_clips.value + Clip(id, now, silent = silent))
+            val marks = pendingMarks?.takeIf { it.first == id }?.second
+            pendingMarks = null
+            val clip = Clip(id, now)
+            set(_clips.value + (marks?.invoke(clip) ?: clip))
             prune()
         }
     }
@@ -192,26 +204,66 @@ object WakeClips {
         val (id, wakeAt) = lastWake ?: return@onMain
         val now = System.currentTimeMillis()
         if (active) {
+            // A conversation began: whatever it turns out to be, the wake was answered.
             if (voiceOnAt == null) voiceOnAt = now
             main.removeCallbacks(unanswered)
+            mark(id) { it.copy(unanswered = false) }
             return@onMain
         }
         val on = voiceOnAt ?: return@onMain
         lastWake = null
         voiceOnAt = null
         val silent = WakeTeachLogic.silentAfter(wakeAt, on, now, noSpeechMs) ?: return@onMain
-        markSilent(id, silent)
+        mark(id) { it.copy(silent = silent) }
     }
 
-    private fun markSilent(id: String, silent: Boolean) {
-        if (_clips.value.any { it.id == id }) update(id) { it.copy(silent = silent) } else pendingSilent = id to silent
+    /** Change clip [id], or, while it is still being written, remember the change for it. */
+    private fun mark(id: String, change: (Clip) -> Clip) {
+        if (_clips.value.any { it.id == id }) {
+            update(id, change)
+        } else {
+            val before = pendingMarks?.takeIf { it.first == id }?.second
+            pendingMarks = id to { c: Clip -> change(before?.invoke(c) ?: c) }
+        }
     }
 
-    /** A silence verdict that came before its clip was written. */
-    private var pendingSilent: Pair<String, Boolean>? = null
+    /** File work under way (deletes, the list's write), for [pruneAndSettle] to wait for. */
+    private val ioJobs = mutableSetOf<kotlinx.coroutines.Job>()
+
+    private fun io(block: () -> Unit) {
+        val job = scope.launch(Dispatchers.IO) { block() }
+        synchronized(ioJobs) { ioJobs += job }
+        job.invokeOnCompletion { synchronized(ioJobs) { ioJobs -= job } }
+    }
+
+    /** Marks that came before their clip was written. */
+    private var pendingMarks: Pair<String, (Clip) -> Clip>? = null
 
     /** Drop what has expired: when the app comes to the front (a timer does not run in deep sleep). */
     fun check() = onMain { prune() }
+
+    /**
+     * For the expiry alarm (WakeClipsExpiry): once the settings are read,
+     * prune, then wait for the file deletes and the list's write; [done] runs
+     * after, or after [timeoutMs] at the latest. Main thread.
+     */
+    fun pruneAndSettle(timeoutMs: Long, done: () -> Unit) = onMain {
+        val started = android.os.SystemClock.elapsedRealtime()
+        fun attempt() {
+            if (!configured && android.os.SystemClock.elapsedRealtime() - started < timeoutMs) {
+                main.postDelayed({ attempt() }, 200)
+                return
+            }
+            prune()
+            // File deletes and the list's write run on IO: wait for those under way.
+            val jobs = synchronized(ioJobs) { ioJobs.toList() }
+            scope.launch {
+                kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { jobs.forEach { it.join() } }
+                done()
+            }
+        }
+        attempt()
+    }
 
     /**
      * The user's answer: right or wrong uploads the clip, null (Discard)
@@ -235,9 +287,18 @@ object WakeClips {
         if (ids.isEmpty()) return@onMain
         ids.forEach { id -> update(id) { it.copy(sending = true, error = null) } }
         scope.launch {
-            for (id in ids) {
-                val clip = _clips.value.firstOrNull { it.id == id } ?: continue
-                send(clip, t, WakeTeachLogic.Verdict.Wrong).join()
+            try {
+                for (id in ids) {
+                    val clip = _clips.value.firstOrNull { it.id == id } ?: continue
+                    // Switched off or changed meanwhile: the rest wait for another tap.
+                    val now = target ?: break
+                    if (now != t) break
+                    send(clip, now, WakeTeachLogic.Verdict.Wrong).join()
+                }
+            } finally {
+                // Whatever ended the loop, none of these stays marked as being sent.
+                val stuck = ids.filter { id -> verdicts[id] == null }
+                set(_clips.value.map { if (it.id in stuck && it.sending) it.copy(sending = false) else it })
             }
         }
     }
@@ -348,12 +409,12 @@ object WakeClips {
         if (lastWake?.first == clip.id) lastWake = null
         set(_clips.value.filter { it.id != clip.id })
         val f = file(clip.id)
-        scope.launch(Dispatchers.IO) { f.delete() }
+        io { f.delete() }
     }
 
     private fun clear() {
         _clips.value.forEach { drop(it) }
-        if (::app.isInitialized) scope.launch(Dispatchers.IO) { dir().listFiles()?.forEach { it.delete() } }
+        if (::app.isInitialized) io { File(app.noBackupFilesDir, DIR).listFiles()?.forEach { it.delete() } }
     }
 
     private fun prune() {
@@ -375,7 +436,10 @@ object WakeClips {
         if (!pruned && clips.size > WakeTeachLogic.MAX_PENDING) return prune()
         val next = clips.filter { !it.sending }.minOfOrNull { expiresAt(it) }
         // Also when the process is gone or the phone sleeps: an alarm starts the app, whose init prunes.
-        WakeClipsExpiry.schedule(app, next)
+        if (next != armedFor) {
+            armedFor = next
+            WakeClipsExpiry.schedule(app, next)
+        }
         next ?: return
         main.postDelayed(expire, (next - System.currentTimeMillis()).coerceIn(0, 3_600_000L))
     }
@@ -386,14 +450,19 @@ object WakeClips {
         if (!::app.isInitialized || !loaded) return
         val seq = saveSeq.incrementAndGet()
         val text = json.encodeToString(ListSerializer(Clip.serializer()), clips)
-        scope.launch(Dispatchers.IO) { write(seq, text) }
+        io { write(seq, text) }
     }
 
     private val writeLock = Any()
 
+    /** The expiry the alarm is set for (null: none), so it is set only when that changes. */
+    private var armedFor: Long? = -1L
+
     private fun write(seq: Int, text: String) {
         synchronized(writeLock) {
             if (seq != saveSeq.get()) return
+            // Nothing kept and nothing ever was (the feature off): no folder for it.
+            if (text == "[]" && !File(app.noBackupFilesDir, DIR).isDirectory) return
             val f = File(dir(), INDEX)
             val tmp = File(dir(), "$INDEX.tmp")
             try {
@@ -407,6 +476,7 @@ object WakeClips {
 
     /** The stored list, without entries whose file is gone; files no entry names are deleted. IO. */
     private fun load(): List<Clip> {
+        if (!File(app.noBackupFilesDir, DIR).isDirectory) return emptyList()
         val list = runCatching {
             json.decodeFromString(ListSerializer(Clip.serializer()), File(dir(), INDEX).readText())
         }.getOrDefault(emptyList())

@@ -12,12 +12,15 @@ import android.content.Intent
  * start reads the clips (WakeClips.init) and, once the settings are read,
  * deletes those whose time is up (WakeClips.configure). Inexact and without
  * the exact-alarm permission: a clip may stay a few minutes longer, never
- * days. The receiver itself does nothing; starting the process is the point.
+ * days. The receiver keeps the process alive (goAsync) until that is done.
  */
 class WakeClipsExpiry : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        // The process has started: Application.onCreate (AraApp) did the work.
+        // Kept alive until the clips whose time is up are deleted and the list is
+        // written: otherwise Android may end the process right after this returns.
+        val pending = goAsync()
+        WakeClips.pruneAndSettle(timeoutMs = 8_000L) { pending.finish() }
     }
 
     companion object {

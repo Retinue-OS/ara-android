@@ -1,13 +1,14 @@
 package os.retinue.ara.ui
 
-import os.retinue.ara.ime.AraKeyboardSetup
-import os.retinue.ara.ime.AraKeyboardSetupState
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.role.RoleManager
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
@@ -26,8 +27,8 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
-import android.window.SplashScreen
 import android.widget.Toast
+import android.window.SplashScreen
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
@@ -53,13 +54,13 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
@@ -67,16 +68,18 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +87,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,6 +118,8 @@ import os.retinue.ara.health.HealthSyncEvent
 import os.retinue.ara.health.HealthSyncLogic
 import os.retinue.ara.health.HealthSyncRuntime
 import os.retinue.ara.health.HealthTrigger
+import os.retinue.ara.ime.AraKeyboardSetup
+import os.retinue.ara.ime.AraKeyboardSetupState
 import os.retinue.ara.keyboard.KeyboardEvent
 import os.retinue.ara.keyboard.KeyboardRuntime
 import os.retinue.ara.keyboard.PageFacts
@@ -124,8 +131,8 @@ import os.retinue.ara.launcher.AppUsage
 import os.retinue.ara.launcher.LauncherCodec
 import os.retinue.ara.launcher.LauncherConfig
 import os.retinue.ara.launcher.LauncherEntry
-import os.retinue.ara.launcher.ShortcutRecovery
 import os.retinue.ara.launcher.PinnedShortcut
+import os.retinue.ara.launcher.ShortcutRecovery
 import os.retinue.ara.launcher.TrayLogic
 import os.retinue.ara.launcher.launchKey
 import os.retinue.ara.net.BasicCredentials
@@ -307,6 +314,16 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
     private var pendingWakeEndpoint: String? = null
     private var settingsLoaded = false
     private var resumed by mutableStateOf(false)
+
+    /** The phone is locked (the shell shown over the lock screen by a wake): a state, so the UI follows an unlock. */
+    private var keyguardLocked by mutableStateOf(false)
+    private val keyguardWatch = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = readKeyguard()
+    }
+
+    private fun readKeyguard() {
+        keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+    }
 
     /** Split-screen window: the launcher entry to start beside it once it is in front. */
     private var pendingEntry: LauncherEntry? = null
@@ -843,11 +860,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
             }
         }
         // × hides it until the next wake: the clips stay in the list (settings, wake card).
-        var hiddenUntil by remember { mutableStateOf<String?>(null) }
-        val newest = clips.lastOrNull()?.id
-        if (clips.isEmpty() || showSettings || hiddenUntil == newest) return
-        val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
-        if (locked) return
+        // By time, not by clip: answering or discarding the newest does not bring it back.
+        var hiddenThrough by rememberSaveable { mutableLongStateOf(0L) }
+        val newest = clips.maxOfOrNull { it.heardAt } ?: 0L
+        if (clips.isEmpty() || showSettings || newest <= hiddenThrough) return
+        if (keyguardLocked) return
         if (WindowInsets.ime.getBottom(LocalDensity.current) > 0) return
         Surface(
             onClick = { openSettingsPage(AppPage.startUrl(section = AppPage.SECTION_WAKE_CLIPS)) },
@@ -865,7 +882,11 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     stringResource(R.string.wake_teach_chip, clips.size),
                     modifier = Modifier.padding(start = 14.dp, top = 8.dp, bottom = 8.dp),
                 )
-                TextButton(onClick = { hiddenUntil = newest }) {
+                val hide = stringResource(R.string.wake_teach_chip_hide)
+                TextButton(
+                    onClick = { hiddenThrough = newest },
+                    modifier = Modifier.semantics { contentDescription = hide },
+                ) {
                     Text("×", color = MaterialTheme.colorScheme.inverseOnSurface)
                 }
             }
@@ -1217,6 +1238,18 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         // background (a job, a broadcast): it starts now, with Ara in front.
         KeyboardRuntime.retry()
         page.windowStarted(this)
+        // Unlocked (or locked) while the shell is up over the lock screen.
+        ContextCompat.registerReceiver(
+            this,
+            keyguardWatch,
+            IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            },
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        readKeyguard()
         // The window coming to the front shows the page.
         if (!parking) page.take(this)
     }
@@ -1225,6 +1258,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         super.onResume()
         // "Teach wake word": a clip whose ten minutes passed in deep sleep goes now, before it is shown.
         WakeClips.check()
+        readKeyguard()
         refreshHomeRole()
         micGranted = hasMic()
         imeSetup = AraKeyboardSetup.state(this)
@@ -1261,6 +1295,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         if (hasFocus) {
             // Back from the keyboard picker or a permission dialog (no onResume for either).
             imeSetup = AraKeyboardSetup.state(this)
+            readKeyguard()
             tryDeliverWake()
             // Back from the phone's confirmation or password dialog: the page hears the end of its request now.
             page.releaseKeyboardEvents()
@@ -1288,6 +1323,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
         // Back on screen, the home screen shows the bar again, not a tray left open.
         tray.snapCollapsed()
         page.windowStopped(this)
+        runCatching { unregisterReceiver(keyguardWatch) }
         super.onStop()
     }
 

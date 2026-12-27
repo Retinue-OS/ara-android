@@ -354,7 +354,7 @@ ok('the wake clips list: keep time, heading, rows and the silent button', () => 
   assert.equal(L.clipsLine([]), 'No wake clips waiting.');
   const a = { id: 'wake-1', heard: 'Sat 02:14', silent: true, sending: false, error: null };
   const b = { id: 'wake-2', heard: 'Sat 03:40', silent: null, sending: false, error: null };
-  assert.equal(L.clipsLine([a, b]), '2 wake clips wait, 1 of them silent.');
+  assert.equal(L.clipsLine([a, b]), '2 wake clips wait: 1 silent.');
   assert.equal(L.clipsLine([b]), '1 wake clip waits.');
   let row = L.clipRow(a, null);
   assert.equal(row.status, 'silent');
@@ -370,6 +370,11 @@ ok('the wake clips list: keep time, heading, rows and the silent button', () => 
   assert.ok(L.anySilent([a, b]));
   assert.ok(!L.anySilent([b, { ...a, sending: true }]));
   assert.ok(!L.anySilent(undefined));
+  const u = { id: 'wake-3', heard: 'Sat 03:00', silent: null, unanswered: true, sending: false, error: null };
+  assert.equal(L.clipRow(u, null).status, 'unanswered');
+  assert.ok(!L.clipRow(u, null).actions.find((x) => x.label === 'Wrong').primary);
+  assert.ok(!L.anySilent([u]), 'unanswered clips stay out of the bulk Wrong');
+  assert.equal(L.clipsLine([a, u]), '2 wake clips wait: 1 silent, 1 unanswered.');
 });
 
 ok('the frames in a row are one of 1 to 4, else 1', () => {

@@ -346,8 +346,12 @@ export function clipsLine(clips) {
   const list = Array.isArray(clips) ? clips : [];
   if (!list.length) return 'No wake clips waiting.';
   const silent = list.filter((c) => c.silent === true).length;
+  const unanswered = list.filter((c) => c.silent !== true && c.unanswered === true).length;
   const n = list.length === 1 ? '1 wake clip waits' : `${list.length} wake clips wait`;
-  return silent ? `${n}, ${silent} of them silent.` : `${n}.`;
+  const parts = [];
+  if (silent) parts.push(`${silent} silent`);
+  if (unanswered) parts.push(`${unanswered} unanswered`);
+  return parts.length ? `${n}: ${parts.join(', ')}.` : `${n}.`;
 }
 
 /**
@@ -355,7 +359,9 @@ export function clipsLine(clips) {
  * it offers none (the generator may have it already); a failed upload says why.
  */
 export function clipRow(c, playingId) {
-  const tag = c.silent === true ? 'silent' : c.silent === false ? 'speech followed' : '';
+  const tag = c.silent === true ? 'silent'
+    : c.silent === false ? 'speech followed'
+      : c.unanswered === true ? 'unanswered' : '';
   const status = c.sending ? 'Sending…' : c.error ? `Not sent: ${c.error}` : tag;
   const actions = c.sending ? [] : [
     { label: playingId === c.id ? 'Stop' : 'Play', msg: { type: 'wake.clip.play', id: c.id } },
