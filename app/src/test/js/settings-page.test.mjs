@@ -347,7 +347,7 @@ ok('the teach note says what the setting lacks', () => {
   assert.equal(L.teachNote(undefined), '');
 });
 
-ok('the wake clips list: keep time, heading, rows and the silent button', () => {
+ok('the wake clips list: keep time, heading, rows and the silent mark', () => {
   assert.equal(L.teachKeep(168), 168);
   assert.equal(L.teachKeep(undefined), 24);
   assert.equal(L.teachKeep(5), 24);

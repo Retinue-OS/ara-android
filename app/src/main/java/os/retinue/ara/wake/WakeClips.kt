@@ -229,12 +229,20 @@ object WakeClips {
                 main.postDelayed({ attempt() }, 200)
                 return
             }
-            prune()
-            // File deletes and the list's write run on IO: wait for those under way.
-            val jobs = synchronized(ioJobs) { ioJobs.toList() }
+            val jobs = try {
+                prune()
+                // File deletes and the list's write run on IO: wait for those under way.
+                synchronized(ioJobs) { ioJobs.toList() }
+            } catch (e: Exception) {
+                Log.w(TAG, "could not prune the clips", e)
+                emptyList()
+            }
             scope.launch {
-                kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { jobs.forEach { it.join() } }
-                done()
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { jobs.forEach { it.join() } }
+                } finally {
+                    done()
+                }
             }
         }
         attempt()
@@ -250,7 +258,8 @@ object WakeClips {
         val clip = _clips.value.firstOrNull { it.id == id } ?: return@onMain
         if (clip.sending) return@onMain
         if (verdict == null) return@onMain drop(clip)
-        val t = target ?: return@onMain
+        // The address names no project (the clips were kept): say so on the clip rather than do nothing.
+        val t = target ?: return@onMain update(id) { it.copy(error = "Set a valid project address to send it") }
         send(clip, t, verdict)
     }
 
@@ -365,7 +374,8 @@ object WakeClips {
 
     private fun clear() {
         _clips.value.forEach { drop(it) }
-        if (::app.isInitialized) io { File(app.noBackupFilesDir, DIR).listFiles()?.forEach { it.delete() } }
+        // Under the write lock: a list write under way finishes (or is skipped) first.
+        if (::app.isInitialized) io { synchronized(writeLock) { File(app.noBackupFilesDir, DIR).listFiles()?.forEach { it.delete() } } }
     }
 
     private fun prune() {
@@ -414,28 +424,49 @@ object WakeClips {
             if (seq != saveSeq.get()) return
             // Nothing kept and nothing ever was (the feature off): no folder for it.
             if (text == "[]" && !File(app.noBackupFilesDir, DIR).isDirectory) return
-            val f = File(dir(), INDEX)
-            val tmp = File(dir(), "$INDEX.tmp")
+            // AtomicFile syncs to disk before it replaces the list: a power loss leaves the old or the new one.
+            val f = index()
+            var out: java.io.FileOutputStream? = null
             try {
-                tmp.writeText(text)
-                if (!tmp.renameTo(f)) throw java.io.IOException("rename failed")
+                out = f.startWrite()
+                out.write(text.toByteArray())
+                f.finishWrite(out)
             } catch (e: Exception) {
                 Log.w(TAG, "could not save the clip list", e)
+                out?.let { f.failWrite(it) }
             }
         }
     }
 
-    /** The stored list, without entries whose file is gone; files no entry names are deleted. IO. */
+    private fun index() = android.util.AtomicFile(File(dir(), INDEX))
+
+    /**
+     * The stored list, without entries whose file is gone. A clip file no
+     * entry names is taken back in (its name holds its time) when it is newer
+     * than the list (the process died between writing it and the list) or the
+     * list cannot be read; an older one was answered or discarded, and goes.
+     * Expiry (prune) then applies the keep time to them as to any.
+     */
     private fun load(): List<Clip> {
         if (!File(app.noBackupFilesDir, DIR).isDirectory) return emptyList()
-        val list = runCatching {
-            json.decodeFromString(ListSerializer(Clip.serializer()), File(dir(), INDEX).readText())
-        }.getOrDefault(emptyList())
-        val known = list.filter { file(it.id).exists() }
+        val index = index()
+        // Null when there is none or it cannot be read: then every clip file is taken in.
+        val stored = runCatching {
+            json.decodeFromString(ListSerializer(Clip.serializer()), String(index.readFully()))
+        }.getOrNull()
+        val listedAt = if (stored == null) Long.MIN_VALUE else index.baseFile.lastModified()
+        val known = (stored ?: emptyList()).filter { file(it.id).exists() }
         val names = known.map { file(it.id).name }.toSet()
-        // A clip file no entry names: written by a process that died before saving the list.
-        dir().listFiles()?.filter { it.name.endsWith(".wav") && it.name !in names }?.forEach { it.delete() }
-        return known
+        val adopted = mutableListOf<Clip>()
+        dir().listFiles()?.filter { it.name.endsWith(".wav") && it.name !in names }?.forEach { f ->
+            val heardAt = f.name.removePrefix("wake-").removeSuffix(".wav").toLongOrNull()
+            if (heardAt != null && f.name.startsWith("wake-") && f.lastModified() >= listedAt) {
+                adopted += Clip(f.name.removeSuffix(".wav"), heardAt)
+            } else {
+                f.delete()
+            }
+        }
+        return (known + adopted).sortedBy { it.heardAt }
     }
 
     /** The app's own storage that Android never backs up (not the cache, which it may clear). */

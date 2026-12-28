@@ -1255,7 +1255,7 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
 
     override fun onResume() {
         super.onResume()
-        // "Teach wake word": a clip whose ten minutes passed in deep sleep goes now, before it is shown.
+        // "Teach wake word": a clip whose keep time passed in deep sleep goes now, before it is shown.
         WakeClips.check()
         readKeyguard()
         refreshHomeRole()
