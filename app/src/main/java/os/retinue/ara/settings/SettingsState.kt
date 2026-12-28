@@ -112,6 +112,23 @@ data class WakeInfo(
     val teachUrl: String = "",
     /** That address names a project the shell can send to. */
     val teachUrlValid: Boolean = false,
+    /** How long clips wait, in hours. */
+    val teachKeepHours: Int = 24,
+    /** The clips waiting, oldest first. */
+    val clips: List<WakeClipRow> = emptyList(),
+    /** The clip being played, or null. */
+    val playingClip: String? = null,
+)
+
+/** One clip of "Teach wake word", as the wake card lists it. */
+data class WakeClipRow(
+    val id: String,
+    /** When the wake was, in the phone's language and zone ("Sat 02:14"). */
+    val heard: String,
+    /** True: no speech followed (likely false); false: speech did; null: unknown. */
+    val silent: Boolean?,
+    val sending: Boolean,
+    val error: String?,
 )
 
 /** One phrase model of the wake phrase's list. */
@@ -291,6 +308,24 @@ data class SettingsPageState(
                 put("teach", wake.teach)
                 put("teachUrl", wake.teachUrl)
                 put("teachUrlValid", wake.teachUrlValid)
+                put("teachKeepHours", wake.teachKeepHours)
+                put("playingClip", wake.playingClip.json())
+                put(
+                    "clips",
+                    buildJsonArray {
+                        wake.clips.forEach { c ->
+                            add(
+                                buildJsonObject {
+                                    put("id", c.id)
+                                    put("heard", c.heard)
+                                    put("silent", c.silent?.let { JsonPrimitive(it) } ?: JsonNull)
+                                    put("sending", c.sending)
+                                    put("error", c.error.json())
+                                },
+                            )
+                        }
+                    },
+                )
                 put("status", wake.status)
                 put("micGranted", wake.micGranted)
                 put("modelsReady", wake.modelsReady)

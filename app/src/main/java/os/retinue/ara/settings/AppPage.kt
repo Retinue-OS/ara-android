@@ -93,10 +93,14 @@ object AppPage {
 
     /**
      * The URL the page opens at: at an endpoint's editor ([editId]), at a new
-     * one ([add]), or at the top.
+     * one ([add]), at a section ([SECTION_WAKE_CLIPS]), or at the top.
      */
-    fun startUrl(editId: String? = null, add: Boolean = false): String = when {
+    /** The wake card's list of "Teach wake word" clips. */
+    const val SECTION_WAKE_CLIPS = "wake-clips"
+
+    fun startUrl(editId: String? = null, add: Boolean = false, section: String? = null): String = when {
         add -> "$START_URL#add"
+        section == SECTION_WAKE_CLIPS -> "$START_URL#$SECTION_WAKE_CLIPS"
         editId != null -> "$START_URL#edit=${java.net.URLEncoder.encode(editId, "UTF-8").replace("+", "%20")}"
         else -> START_URL
     }

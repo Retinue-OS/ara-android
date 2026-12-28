@@ -34,11 +34,30 @@ object WakeTeachLogic {
     /** After an upload failed, the clip waits at least this long for another try. */
     const val RETRY_GRACE_MS = 2 * 60 * 1000L
 
-    /** How long a clip waits for the user's answer before it is deleted. */
-    const val KEEP_MS = 10 * 60 * 1000L
+    /**
+     * How long a clip waits for the user's answer before it is deleted: the
+     * user's choice ([KEEP_CHOICES], hours), a day unless chosen otherwise, so a
+     * night's wakes can be gone through in the morning.
+     */
+    const val DEFAULT_KEEP_HOURS = 24
+    val KEEP_CHOICES = listOf(1, 24, 168)
+
+    /** [hours] as a keep time in ms, one of [KEEP_CHOICES] (anything else: the default). */
+    fun keepMs(hours: Int): Long = (if (hours in KEEP_CHOICES) hours else DEFAULT_KEEP_HOURS) * 3_600_000L
 
     /** At most this many clips wait at once; the oldest goes first. */
-    const val MAX_PENDING = 20
+    const val MAX_PENDING = 50
+
+    /**
+     * A wake after which the page's voice conversation never heard speech is
+     * likely false. The page reports only that it holds the mic (or a
+     * conversation): with no speech it gives it back when its no-speech window
+     * closes; with speech it holds on through the take and Ara's answer. So
+     * [silentAfter] counts a hold no longer than that window plus
+     * [VOICE_MARGIN_MS] as silence: a hint for the list, never a verdict.
+     */
+    const val VOICE_START_MS = 20_000L
+    const val VOICE_MARGIN_MS = 5_000L
 
     /** The `setting` the generator stores with each upload, so the clips can be told apart there. */
     const val SETTING = "ara-wake"
@@ -147,6 +166,24 @@ object WakeTeachLogic {
         System.arraycopy(ring, start, out, 0, first)
         System.arraycopy(ring, 0, out, first, n - first)
         return out
+    }
+
+    /**
+     * Whether a wake at [wakeAt] was followed by silence: the page held the
+     * voice flag from [voiceOn] to [voiceOff] (all ms on one clock), with a
+     * no-speech window of [noSpeechMs]. Null when it cannot be told: the page
+     * did not take the mic within [VOICE_START_MS] of the wake.
+     */
+    fun silentAfter(wakeAt: Long, voiceOn: Long, voiceOff: Long, noSpeechMs: Long): Boolean? {
+        if (voiceOn < wakeAt || voiceOn - wakeAt > VOICE_START_MS || voiceOff < voiceOn) return null
+        val held = voiceOff - voiceOn
+        return when {
+            held <= noSpeechMs + VOICE_MARGIN_MS -> true
+            // Well beyond the window: a take, and Ara's answer.
+            held >= 2 * noSpeechMs + 3 * VOICE_MARGIN_MS -> false
+            // In between (a slow start, an answer cut short): cannot be told.
+            else -> null
+        }
     }
 
     /** The clips still waiting at [now]: not past their [expiresAt], the newest [MAX_PENDING]. */

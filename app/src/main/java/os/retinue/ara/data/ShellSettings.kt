@@ -44,6 +44,8 @@ data class ShellSettings(
     val teachWake: Boolean = false,
     /** The generator project's page address (`https://…/#p/<project>`), as the user typed it. */
     val teachWakeUrl: String = "",
+    /** How long its clips wait for an answer, in hours (one of os.retinue.ara.wake.WakeTeachLogic.KEEP_CHOICES). */
+    val teachWakeKeepHours: Int = 24,
 ) {
     val endpointSet: EndpointSet get() = EndpointSet(endpoints, currentEndpointId)
 

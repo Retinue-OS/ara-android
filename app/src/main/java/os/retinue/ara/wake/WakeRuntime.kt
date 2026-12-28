@@ -193,6 +193,8 @@ object WakeRuntime {
     /** The page reported the mic in use or not; this holds until it reports again. */
     fun setVoiceActive(active: Boolean) = onMain {
         voice.pageReported(active)
+        // "Teach wake word": whether speech followed the last wake.
+        WakeClips.voiceActive(active)
         evaluate()
     }
 

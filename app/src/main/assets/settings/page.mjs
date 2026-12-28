@@ -93,6 +93,9 @@ function openFromHash() {
   const hash = location.hash || '';
   if (hash === '#add') {
     openEditor(L.newDraft(newId()));
+  } else if (hash === '#wake-clips') {
+    const section = $('[data-wake-clips-section]');
+    if (section && !section.hidden && !$('[data-wake-card]').hidden) section.scrollIntoView({ block: 'start' });
   } else if (hash.startsWith('#edit=')) {
     const id = decodeURIComponent(hash.slice('#edit='.length));
     const row = (state.endpoints || []).find((r) => r.id === id);
@@ -204,6 +207,12 @@ function renderWake() {
   $('[data-wake-teach]').checked = !!w.teach;
   setValue($('[data-wake-teach-url]'), w.teachUrl || '');
   $('[data-wake-teach-note]').textContent = L.teachNote(w);
+  const keep = String(L.teachKeep(w.teachKeepHours));
+  for (const r of document.querySelectorAll('input[name="wake-teach-keep"]')) r.checked = r.value === keep;
+  const clips = Array.isArray(w.clips) ? w.clips : [];
+  $('[data-wake-clips-section]').hidden = !w.teach && !clips.length;
+  $('[data-wake-clips-line]').textContent = L.clipsLine(clips);
+  $('[data-wake-clips]').replaceChildren(...clips.map((c) => wakeClipItem(c, w.playingClip)));
   const frames = String(L.wakeFrames(w.frames));
   for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
@@ -212,6 +221,23 @@ function renderWake() {
   $('[data-wake-models]').replaceChildren(...models.map((m) => wakeModelItem(m, w)));
   for (const sel of ['[data-wake-features]', '[data-wake-phrase]', '[data-wake-pick]']) $(sel).disabled = !!w.busy;
   $('[data-wake-message]').textContent = w.busy ? 'Working…' : (w.message || '');
+}
+
+function wakeClipItem(c, playingId) {
+  const row = L.clipRow(c, playingId);
+  const li = el('li', `endpoint clip${row.silent ? ' silent' : ''}`);
+  const who = el('div', 'who');
+  who.append(el('div', 'name', row.title));
+  if (row.status) who.append(el('div', 'summary', row.status));
+  li.append(who);
+  const actions = el('div', 'actions');
+  for (const a of row.actions) {
+    const b = button(a.label, () => send(a.msg), `btn${a.primary ? ' primary' : ''}${a.danger ? ' danger' : ''}`);
+    b.setAttribute('aria-label', `${a.label}: wake at ${row.title}`);
+    actions.append(b);
+  }
+  li.append(actions);
+  return li;
 }
 
 function wakeModelItem(m, w) {
@@ -606,6 +632,9 @@ $('[data-wake-threshold-number]').addEventListener('change', (e) => {
   send({ type: 'wake.threshold', value: v });
 });
 $('[data-wake-teach]').addEventListener('change', (e) => send({ type: 'wake.teach', on: e.target.checked }));
+for (const r of document.querySelectorAll('input[name="wake-teach-keep"]')) {
+  r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.teach.keep', hours: Number(r.value) }); });
+}
 $('[data-wake-teach-url]').addEventListener('change', (e) => send({ type: 'wake.teach.url', url: e.target.value.trim() }));
 for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });

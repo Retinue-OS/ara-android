@@ -347,6 +347,28 @@ ok('the teach note says what the setting lacks', () => {
   assert.equal(L.teachNote(undefined), '');
 });
 
+ok('the wake clips list: keep time, heading, rows and the silent mark', () => {
+  assert.equal(L.teachKeep(168), 168);
+  assert.equal(L.teachKeep(undefined), 24);
+  assert.equal(L.teachKeep(5), 24);
+  assert.equal(L.clipsLine([]), 'No wake clips waiting.');
+  const a = { id: 'wake-1', heard: 'Sat 02:14', silent: true, sending: false, error: null };
+  const b = { id: 'wake-2', heard: 'Sat 03:40', silent: null, sending: false, error: null };
+  assert.equal(L.clipsLine([a, b]), '2 wake clips wait: 1 silent.');
+  assert.equal(L.clipsLine([b]), '1 wake clip waits.');
+  let row = L.clipRow(a, null);
+  assert.equal(row.status, 'silent');
+  assert.deepEqual(row.actions.map((x) => x.label), ['Play', 'Right', 'Wrong', 'Discard']);
+  assert.ok(row.actions.find((x) => x.label === 'Wrong').primary, 'Wrong leads for a silent clip');
+  assert.deepEqual(row.actions[2].msg, { type: 'wake.clip.answer', id: 'wake-1', answer: 'wrong' });
+  assert.equal(L.clipRow(a, 'wake-1').actions[0].label, 'Stop');
+  row = L.clipRow({ ...a, sending: true }, null);
+  assert.deepEqual(row.actions, [], 'nothing to answer while it is sent');
+  assert.equal(row.status, 'Sending…');
+  assert.equal(L.clipRow({ ...b, error: 'The generator answered 502' }, null).status, 'Not sent: The generator answered 502');
+  assert.equal(L.clipRow({ ...b, silent: false }, null).status, 'speech followed');
+});
+
 ok('the frames in a row are one of 1 to 4, else 1', () => {
   assert.equal(L.wakeFrames(3), 3);
   for (const bad of [undefined, 0, 5, 'x', -1]) assert.equal(L.wakeFrames(bad), 1, String(bad));

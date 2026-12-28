@@ -15,6 +15,7 @@ import os.retinue.ara.net.CertificateImport
 import os.retinue.ara.ui.EndpointDraft
 import os.retinue.ara.update.UpdateChannel
 import os.retinue.ara.wake.WakeMode
+import os.retinue.ara.wake.WakeTeachLogic
 
 /** An endpoint as the settings page's editor sends it for saving (see [SettingsMessages.toEndpointDraft]). */
 data class PageDraft(
@@ -89,6 +90,12 @@ sealed class SettingsAction {
     data class WakeTeach(val on: Boolean) : SettingsAction()
     /** The generator project's page address for "Teach wake word". */
     data class WakeTeachUrl(val url: String) : SettingsAction()
+    /** How long its clips wait, in hours. */
+    data class WakeTeachKeep(val hours: Int) : SettingsAction()
+    /** Play (or stop) the clip [id]. */
+    data class WakeClipPlay(val id: String) : SettingsAction()
+    /** The answer for clip [id]: "right", "wrong" or "discard". */
+    data class WakeClipAnswer(val id: String, val answer: String) : SettingsAction()
     /** Add a phrase model from a URL to the list (and use it for the endpoint shown). */
     data class WakePhrase(val url: String) : SettingsAction()
     /** Add a picked file to the list (and use it for the endpoint shown). */
@@ -213,6 +220,16 @@ object SettingsMessages {
             "wake.features" -> SettingsAction.WakeFeatures
             "wake.teach" -> SettingsAction.WakeTeach(obj.bool("on") ?: return null)
             "wake.teach.url" -> SettingsAction.WakeTeachUrl(obj.text("url", MAX_URL) ?: return null)
+            "wake.teach.keep" -> {
+                val v = obj.num("hours")?.takeIf { it.isFinite() } ?: return null
+                SettingsAction.WakeTeachKeep(v.toInt().takeIf { it in WakeTeachLogic.KEEP_CHOICES } ?: return null)
+            }
+            "wake.clip.play" -> SettingsAction.WakeClipPlay(obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null)
+            "wake.clip.answer" -> {
+                val id = obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null
+                val answer = obj.str("answer")?.takeIf { it in setOf("right", "wrong", "discard") } ?: return null
+                SettingsAction.WakeClipAnswer(id, answer)
+            }
             "wake.phrase" -> SettingsAction.WakePhrase(obj.text("url", MAX_URL)?.takeIf { it.isNotBlank() } ?: return null)
             "wake.pick" -> SettingsAction.WakePick
             "wake.model.download" -> SettingsAction.WakeModelDownload(obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null)
