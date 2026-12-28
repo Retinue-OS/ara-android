@@ -59,16 +59,6 @@ object WakeTeachLogic {
     const val VOICE_START_MS = 20_000L
     const val VOICE_MARGIN_MS = 5_000L
 
-    /**
-     * A wake the page never took up: no voice conversation began within
-     * [UNANSWERED_MS] (the shell's own window for handing a wake on, 60 s),
-     * typically at night, phone locked, nobody reaching for it. Marked
-     * unanswered, not silent: a real wake nobody could take up looks the same,
-     * so it is never answered Wrong in bulk. A voice conversation that begins
-     * later still clears the mark.
-     */
-    const val UNANSWERED_MS = 60_000L
-
     /** The `setting` the generator stores with each upload, so the clips can be told apart there. */
     const val SETTING = "ara-wake"
 

@@ -110,7 +110,6 @@ internal fun settingsPageState(
                     id = c.id,
                     heard = clipTime.format(java.util.Date(c.heardAt)),
                     silent = c.silent,
-                    unanswered = c.unanswered,
                     sending = c.sending,
                     error = c.error,
                 )

@@ -127,8 +127,6 @@ data class WakeClipRow(
     val heard: String,
     /** True: no speech followed (likely false); false: speech did; null: unknown. */
     val silent: Boolean?,
-    /** No voice conversation followed the wake at all (a weaker hint than [silent]). */
-    val unanswered: Boolean = false,
     val sending: Boolean,
     val error: String?,
 )
@@ -321,7 +319,6 @@ data class SettingsPageState(
                                     put("id", c.id)
                                     put("heard", c.heard)
                                     put("silent", c.silent?.let { JsonPrimitive(it) } ?: JsonNull)
-                                    put("unanswered", c.unanswered)
                                     put("sending", c.sending)
                                     put("error", c.error.json())
                                 },

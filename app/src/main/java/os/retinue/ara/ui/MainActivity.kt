@@ -1076,7 +1076,6 @@ open class MainActivity : ComponentActivity(), ShellHost, SplitAware, SettingsPa
                     else -> null
                 },
             )
-            SettingsAction.WakeClipsSilentWrong -> WakeClips.answerSilentWrong()
             SettingsAction.WakeFeatures -> viewModel.downloadFeatureModels()
             // A new model is for the instance shown now, whichever is shown once it is there.
             is SettingsAction.WakePhrase -> viewModel.addModelFromUrl(action.url, settings.current?.id)

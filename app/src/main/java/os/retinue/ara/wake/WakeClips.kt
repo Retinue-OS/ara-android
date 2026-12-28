@@ -36,8 +36,7 @@ import java.util.concurrent.TimeUnit
  * project with the client certificate of the endpoint shown and deletes it
  * once the generator has it; Discard deletes it; unanswered, it is deleted
  * when its time is up. A clip after which the page's voice conversation heard
- * no speech is marked silent, a likely false wake; one no conversation
- * followed at all is marked unanswered, a weaker hint. Nothing is uploaded
+ * no speech is marked silent, a likely false wake. Nothing is uploaded
  * without a tap. The clips and their list survive a restart of the app or the
  * phone; times are wall-clock. Main thread, except file work and uploads.
  */
@@ -65,14 +64,6 @@ object WakeClips {
          * a likely false wake; false: speech followed; null: unknown.
          */
         val silent: Boolean? = null,
-        /**
-         * No voice conversation began within a few minutes of the wake: the
-         * wake never reached the page (the phone stayed locked, nobody reached
-         * for it). A hint of its own, weaker than [silent]: also a wake nobody
-         * could answer (notifications off, the phone out of reach) looks so,
-         * so "Mark all silent ones Wrong" leaves these out.
-         */
-        val unanswered: Boolean = false,
         /** An upload of it is under way (not stored: an upload does not outlive the process). */
         @Transient val sending: Boolean = false,
         /** Why the last upload failed (the clip stays for another try), or null. */
@@ -98,17 +89,6 @@ object WakeClips {
     val clips: StateFlow<List<Clip>> = _clips.asStateFlow()
 
     private val expire = Runnable { prune() }
-
-    /**
-     * No voice conversation within [WakeTeachLogic.UNANSWERED_MS] of the last
-     * wake: it is marked unanswered. The wake stays the one a later voice flag
-     * speaks for, which then replaces the mark.
-     */
-    private val unanswered = Runnable {
-        val (id, _) = lastWake ?: return@Runnable
-        if (voiceOnAt != null) return@Runnable
-        mark(id) { it.copy(unanswered = true) }
-    }
 
     private var player: MediaPlayer? = null
     private val _playing = MutableStateFlow<String?>(null)
@@ -178,8 +158,6 @@ object WakeClips {
             // On the main thread before the write: the page's voice flag may come while it runs.
             lastWake = id to now
             voiceOnAt = null
-            main.removeCallbacks(unanswered)
-            main.postDelayed(unanswered, WakeTeachLogic.UNANSWERED_MS)
             val written = withContext(Dispatchers.IO) {
                 runCatching { file.writeBytes(WakeTeachLogic.wav(pcm)) }
                     .onFailure { Log.w(TAG, "could not keep the wake's audio", it) }
@@ -204,10 +182,7 @@ object WakeClips {
         val (id, wakeAt) = lastWake ?: return@onMain
         val now = System.currentTimeMillis()
         if (active) {
-            // A conversation began: whatever it turns out to be, the wake was answered.
             if (voiceOnAt == null) voiceOnAt = now
-            main.removeCallbacks(unanswered)
-            mark(id) { it.copy(unanswered = false) }
             return@onMain
         }
         val on = voiceOnAt ?: return@onMain
@@ -277,30 +252,6 @@ object WakeClips {
         if (verdict == null) return@onMain drop(clip)
         val t = target ?: return@onMain
         send(clip, t, verdict)
-    }
-
-    /** Every silent clip (no speech followed its wake) as Wrong, one after another. */
-    fun answerSilentWrong() = onMain {
-        prune()
-        val t = target ?: return@onMain
-        val ids = _clips.value.filter { it.silent == true && !it.sending }.map { it.id }
-        if (ids.isEmpty()) return@onMain
-        ids.forEach { id -> update(id) { it.copy(sending = true, error = null) } }
-        scope.launch {
-            try {
-                for (id in ids) {
-                    val clip = _clips.value.firstOrNull { it.id == id } ?: continue
-                    // Switched off or changed meanwhile: the rest wait for another tap.
-                    val now = target ?: break
-                    if (now != t) break
-                    send(clip, now, WakeTeachLogic.Verdict.Wrong).join()
-                }
-            } finally {
-                // Whatever ended the loop, none of these stays marked as being sent.
-                val stuck = ids.filter { id -> verdicts[id] == null }
-                set(_clips.value.map { if (it.id in stuck && it.sending) it.copy(sending = false) else it })
-            }
-        }
     }
 
     private fun send(clip: Clip, t: WakeTeachLogic.Target, verdict: WakeTeachLogic.Verdict): kotlinx.coroutines.Job {

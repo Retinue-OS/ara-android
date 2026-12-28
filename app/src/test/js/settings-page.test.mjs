@@ -367,14 +367,6 @@ ok('the wake clips list: keep time, heading, rows and the silent button', () => 
   assert.equal(row.status, 'Sending…');
   assert.equal(L.clipRow({ ...b, error: 'The generator answered 502' }, null).status, 'Not sent: The generator answered 502');
   assert.equal(L.clipRow({ ...b, silent: false }, null).status, 'speech followed');
-  assert.ok(L.anySilent([a, b]));
-  assert.ok(!L.anySilent([b, { ...a, sending: true }]));
-  assert.ok(!L.anySilent(undefined));
-  const u = { id: 'wake-3', heard: 'Sat 03:00', silent: null, unanswered: true, sending: false, error: null };
-  assert.equal(L.clipRow(u, null).status, 'unanswered');
-  assert.ok(!L.clipRow(u, null).actions.find((x) => x.label === 'Wrong').primary);
-  assert.ok(!L.anySilent([u]), 'unanswered clips stay out of the bulk Wrong');
-  assert.equal(L.clipsLine([a, u]), '2 wake clips wait: 1 silent, 1 unanswered.');
 });
 
 ok('the frames in a row are one of 1 to 4, else 1', () => {

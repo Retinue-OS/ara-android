@@ -1171,16 +1171,12 @@ wake, and it is not shown over the lock screen. There each clip has **Play**
 on its own playback), **Right** (upload as a recording of the phrase),
 **Wrong** (as other talk) and **Discard** (delete); none while it is being
 sent. A clip whose voice conversation closed without speech is marked
-**silent**, a likely false wake, and **Mark all silent ones Wrong** sends
-those, one after another. The mark comes from the page's voice flag
+**silent**, a likely false wake. The mark comes from the page's voice flag
 (`setVoiceActive`): taken within 20 s of the wake and given back within the
 page's no-speech window (`retinue-voice-nospeech-ms`) plus 5 s is silent; held
 more than twice that window plus 15 s, there was a take and an answer; in
-between it stays unknown. No flag within a minute of the wake (at night, the
-phone locked, nobody reaching for it) marks the clip **unanswered** instead: a
-real wake nobody could take up looks the same, so the bulk button leaves these
-out, and a conversation that begins later still clears the mark. Either is a
-hint, never a verdict: nothing is sent on it alone. The upload is the clip's last 2 s, where
+between, or with no conversation at all, it stays unmarked. It is a hint,
+never a verdict: each clip is answered by its own tap. The upload is the clip's last 2 s, where
 the wake came, for either answer: the generator trains on a phrase clip's
 first 2 s and cuts other talk into 2 s windows from its start, so a longer
 clip would lose exactly the part that woke the phone (`setting` `ara-wake`).

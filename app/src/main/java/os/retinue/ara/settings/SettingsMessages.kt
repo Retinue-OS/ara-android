@@ -96,8 +96,6 @@ sealed class SettingsAction {
     data class WakeClipPlay(val id: String) : SettingsAction()
     /** The answer for clip [id]: "right", "wrong" or "discard". */
     data class WakeClipAnswer(val id: String, val answer: String) : SettingsAction()
-    /** Every silent clip as Wrong. */
-    data object WakeClipsSilentWrong : SettingsAction()
     /** Add a phrase model from a URL to the list (and use it for the endpoint shown). */
     data class WakePhrase(val url: String) : SettingsAction()
     /** Add a picked file to the list (and use it for the endpoint shown). */
@@ -232,7 +230,6 @@ object SettingsMessages {
                 val answer = obj.str("answer")?.takeIf { it in setOf("right", "wrong", "discard") } ?: return null
                 SettingsAction.WakeClipAnswer(id, answer)
             }
-            "wake.clips.silentWrong" -> SettingsAction.WakeClipsSilentWrong
             "wake.phrase" -> SettingsAction.WakePhrase(obj.text("url", MAX_URL)?.takeIf { it.isNotBlank() } ?: return null)
             "wake.pick" -> SettingsAction.WakePick
             "wake.model.download" -> SettingsAction.WakeModelDownload(obj.text("id", MAX_TEXT)?.takeIf { it.isNotBlank() } ?: return null)

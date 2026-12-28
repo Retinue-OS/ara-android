@@ -213,7 +213,6 @@ function renderWake() {
   $('[data-wake-clips-section]').hidden = !w.teach && !clips.length;
   $('[data-wake-clips-line]').textContent = L.clipsLine(clips);
   $('[data-wake-clips]').replaceChildren(...clips.map((c) => wakeClipItem(c, w.playingClip)));
-  $('[data-wake-clips-silent]').disabled = !L.anySilent(clips);
   const frames = String(L.wakeFrames(w.frames));
   for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
@@ -636,7 +635,6 @@ $('[data-wake-teach]').addEventListener('change', (e) => send({ type: 'wake.teac
 for (const r of document.querySelectorAll('input[name="wake-teach-keep"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.teach.keep', hours: Number(r.value) }); });
 }
-$('[data-wake-clips-silent]').addEventListener('click', () => send({ type: 'wake.clips.silentWrong' }));
 $('[data-wake-teach-url]').addEventListener('change', (e) => send({ type: 'wake.teach.url', url: e.target.value.trim() }));
 for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });

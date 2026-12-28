@@ -96,7 +96,7 @@ class SettingsPageTest {
         assertEquals(SettingsAction.WakeClipPlay("wake-1"), p("""{"type":"wake.clip.play","id":"wake-1"}"""))
         assertEquals(SettingsAction.WakeClipAnswer("wake-1", "wrong"), p("""{"type":"wake.clip.answer","id":"wake-1","answer":"wrong"}"""))
         assertEquals(null, p("""{"type":"wake.clip.answer","id":"wake-1","answer":"maybe"}"""))
-        assertEquals(SettingsAction.WakeClipsSilentWrong, p("""{"type":"wake.clips.silentWrong"}"""))
+        assertEquals(null, p("""{"type":"wake.clips.silentWrong"}"""))
         assertEquals(null, p("""{"type":"wake.frames"}"""))
         assertEquals(SettingsAction.WakeModelDownload("oww:hey_jarvis_v0.1"), p("""{"type":"wake.model.download","id":"oww:hey_jarvis_v0.1"}"""))
         assertEquals(SettingsAction.WakeModelUse("user:1"), p("""{"type":"wake.model.use","id":"user:1"}"""))
