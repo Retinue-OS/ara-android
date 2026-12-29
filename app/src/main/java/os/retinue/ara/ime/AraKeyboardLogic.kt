@@ -151,12 +151,16 @@ object AraKeyboardLogic {
      * The fallback for an editor that cannot say where its text sits
      * (getSurroundingText null, or offset -1 — web views' fields often):
      * the field from what it returned before the cursor, selected, and after
-     * it, each asked for up to [MAX_DRAFT]. Read from the field's start, so
-     * the places are absolute; null when either side came back full, as the
-     * field may hold more than was read — or for nothing to send.
+     * it, each asked for up to [MAX_DRAFT]. The places are absolute only if
+     * [before] reaches back to the field's start: it must be as long as the
+     * selection's start the editor reports ([selStart], -1 for unknown) —
+     * an editor may return only the current paragraph, and a replace would
+     * then overwrite the wrong text. Null when that does not hold, when
+     * either side came back full (the field may hold more than was read), or
+     * for nothing to send.
      */
-    fun fieldFromParts(before: String, selected: String, after: String): FieldContext? {
-        if (before.length >= MAX_DRAFT || after.length >= MAX_DRAFT) return null
+    fun fieldFromParts(before: String, selected: String, after: String, selStart: Int): FieldContext? {
+        if (!readFromStart(before, after, selStart)) return null
         if (selected.isNotEmpty()) {
             if (selected.isBlank() || selected.length > MAX_DRAFT) return null
             return FieldContext(selected, before.length, before.length + selected.length, selection = true)
@@ -171,13 +175,17 @@ object AraKeyboardLogic {
      * [fieldFromParts] way: the field read in full holds its text at its
      * place — and, for the whole field, nothing else.
      */
-    fun stillThereInParts(before: String, selected: String, after: String, target: FieldContext): Boolean {
-        if (before.length >= MAX_DRAFT || after.length >= MAX_DRAFT) return false
+    fun stillThereInParts(before: String, selected: String, after: String, selStart: Int, target: FieldContext): Boolean {
+        if (!readFromStart(before, after, selStart)) return false
         val full = before + selected + after
         if (target.start < 0 || target.end > full.length || target.start > target.end) return false
         if (full.substring(target.start, target.end) != target.text) return false
         return target.selection || full.length == target.text.length
     }
+
+    /** A parts read that is whole and placed: from the field's start to its end. */
+    private fun readFromStart(before: String, after: String, selStart: Int): Boolean =
+        selStart >= 0 && before.length == selStart && before.length < MAX_DRAFT && after.length < MAX_DRAFT
 
     /** Whether a Process reply asks for the field's text to be replaced ({"mode": "replace"}). */
     fun replyReplaces(body: String): Boolean = runCatching {

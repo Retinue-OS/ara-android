@@ -93,6 +93,13 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
 
     private var state by mutableStateOf(KeyboardUiState())
 
+    /**
+     * The selection's start in the field, as the editor reports it
+     * (EditorInfo, then onUpdateSelection); -1 when unknown. A field read in
+     * parts is placed only when the text before the cursor is this long.
+     */
+    private var selStart = -1
+
     override fun onCreate() {
         super.onCreate()
         savedState.performRestore(null)
@@ -121,6 +128,19 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 }
             }
         }
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        selStart = attribute?.initialSelStart ?: -1
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = minOf(newSelStart, newSelEnd)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -316,7 +336,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             )
         }
         val (before, selected, after) = parts(ic)
-        return AraKeyboardLogic.fieldFromParts(before, selected, after)
+        return AraKeyboardLogic.fieldFromParts(before, selected, after, selStart)
     }
 
     /** The field's text before, selected and after the cursor, each up to MAX_DRAFT. */
@@ -334,7 +354,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
         if (around == null || around.offset < 0) {
             val (before, selected, after) = parts(ic)
-            return AraKeyboardLogic.stillThereInParts(before, selected, after, target)
+            return AraKeyboardLogic.stillThereInParts(before, selected, after, selStart, target)
         }
         val from = target.start - around.offset
         val to = target.end - around.offset
