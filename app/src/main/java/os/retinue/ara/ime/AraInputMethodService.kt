@@ -94,11 +94,13 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     private var state by mutableStateOf(KeyboardUiState())
 
     /**
-     * The selection's start in the field, as the editor reports it
+     * The selection's start and end in the field, as the editor reports them
      * (EditorInfo, then onUpdateSelection); -1 when unknown. A field read in
-     * parts is placed only when the text before the cursor is this long.
+     * parts is placed only when the text before the cursor and the selected
+     * text are as long as these say.
      */
     private var selStart = -1
+    private var selEnd = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -133,6 +135,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
         super.onStartInput(attribute, restarting)
         selStart = attribute?.initialSelStart ?: -1
+        selEnd = attribute?.initialSelEnd ?: -1
     }
 
     override fun onUpdateSelection(
@@ -141,6 +144,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     ) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         selStart = minOf(newSelStart, newSelEnd)
+        selEnd = maxOf(newSelStart, newSelEnd)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -336,7 +340,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             )
         }
         val (before, selected, after) = parts(ic)
-        return AraKeyboardLogic.fieldFromParts(before, selected, after, selStart)
+        return AraKeyboardLogic.fieldFromParts(before, selected, after, selStart, selEnd)
     }
 
     /** The field's text before, selected and after the cursor, each up to MAX_DRAFT. */
@@ -354,7 +358,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
         if (around == null || around.offset < 0) {
             val (before, selected, after) = parts(ic)
-            return AraKeyboardLogic.stillThereInParts(before, selected, after, selStart, target)
+            return AraKeyboardLogic.stillThereInParts(before, selected, after, selStart, selEnd, target)
         }
         val from = target.start - around.offset
         val to = target.end - around.offset
