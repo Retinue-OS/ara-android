@@ -361,4 +361,5 @@
     <string name="speech_notification_title">Ara is reading aloud</string>
     <string name="speech_stop">Stop</string>
     <string name="wake_teach_chip_hide">Hide until the next wake</string>
+    <string name="ime_issue_paste_too_long">The clipboard\'s text does not fit into the draft.</string>
 </resources>

@@ -353,7 +353,7 @@ object ShellPage {
     }
 
     private fun create(window: MainActivity) {
-        val view = ShellWebView(MutableContextWrapper(window))
+        val view = ShellWebView(MutableContextWrapper(window), dashboardFields = true)
         view.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         configureShellWebView(view)
         bind(view, window)

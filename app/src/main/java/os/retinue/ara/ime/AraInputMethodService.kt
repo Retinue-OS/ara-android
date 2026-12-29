@@ -158,9 +158,11 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         super.onStartInputView(info, restarting)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         val pkg = info.packageName
+        val kind = AraKeyboardLogic.fieldKind(info.inputType, info.imeOptions, pkg, packageName, info.privateImeOptions)
         state = state.copy(
-            field = AraKeyboardLogic.fieldKind(info.inputType, info.imeOptions, pkg, packageName),
-            target = pkg?.let { target(info, it) },
+            field = kind,
+            // Only a field Process works in learns where its text goes.
+            target = if (kind == FieldKind.Normal) pkg?.let { target(info, it) } else null,
             issue = null,
             micDenied = false,
             showSwitchKey = shouldOfferSwitchingToNextInputMethod(),
@@ -179,7 +181,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             pkg = pkg,
             app = AraKeyboardLogic.clip(app),
             hint = AraKeyboardLogic.clip(info.hintText ?: info.label),
-            kind = AraKeyboardLogic.inputKind(info.inputType),
+            kind = AraKeyboardLogic.inputKind(info.inputType, info.imeOptions),
         )
     }
 
@@ -188,7 +190,11 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
         val clip = runCatching { cm.primaryClip }.getOrNull() ?: return null
         if (clip.itemCount == 0) return null
-        return clip.getItemAt(0).coerceToText(this)?.toString()?.takeIf { it.isNotEmpty() }
+        val item = clip.getItemAt(0)
+        // Text only: coercing a URI clip would read its whole content stream
+        // on the main thread.
+        return (item.text ?: item.htmlText?.let { android.text.Html.fromHtml(it, 0) })
+            ?.toString()?.takeIf { it.isNotEmpty() }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -266,15 +272,21 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 state = state.copy(issue = KeyboardIssue.ClipboardEmpty)
                 return
             }
-            if (state.field == FieldKind.Normal) {
-                if (state.draft.text.length + text.length > AraKeyboardLogic.MAX_DRAFT) {
-                    state = state.copy(issue = KeyboardIssue.TooLong)
-                    return
+            when (state.field) {
+                FieldKind.Normal -> {
+                    if (state.phase != KeyboardPhase.Idle) return
+                    if (state.draft.text.length + text.length > AraKeyboardLogic.MAX_DRAFT) {
+                        state = state.copy(issue = KeyboardIssue.PasteTooLong)
+                        return
+                    }
+                    state = state.copy(draft = state.draft.pasted(text), issue = null)
                 }
-                state = state.copy(draft = state.draft.pasted(text), issue = null)
-            } else {
-                currentInputConnection?.commitText(text, 1)
-                state = state.copy(issue = null)
+                FieldKind.Narrow -> {
+                    currentInputConnection?.commitText(text, 1)
+                    state = state.copy(issue = null)
+                }
+                // No paste of the keyboard's into a password field.
+                FieldKind.Private -> Unit
             }
         }
 
@@ -422,6 +434,8 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     private fun runProcess() {
         val draft = state.draft.text.trim()
         if (draft.isEmpty() || state.phase != KeyboardPhase.Idle) return
+        // Only a Normal field is worked on by Ara; nothing leaves the phone from the others.
+        if (state.field != FieldKind.Normal) return
         if (draft.length > AraKeyboardLogic.MAX_DRAFT) {
             state = state.copy(issue = KeyboardIssue.TooLong)
             return

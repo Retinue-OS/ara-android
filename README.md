@@ -1437,11 +1437,14 @@ for the field's input type — "e-mail subject", "short message", "search" …),
 so Ara writes for that place: a calendar title stays short, a chat message
 reads like one. Nothing of it is sent from a private field.
 
-**In the Ara app itself** the keyboard is a **narrow row**: switch keyboard,
-paste, ⌫ and ↵. The dashboard there has its own microphone in every field and
-Ara in every thread, so the draft, microphone and Process would only repeat
-them; paste goes straight into the field. A password field in the app stays a
-private field.
+**In the dashboard** the keyboard is a **narrow row**: switch keyboard,
+paste, ⌫ and ↵. The dashboard has its own microphone in every field and Ara
+in every thread, so the draft, microphone and Process would only repeat them;
+paste goes straight into the field. The dashboard's WebView marks its fields
+(`privateImeOptions` `os.retinue.ara.dashboardField`), and only a marked field
+of the Ara app itself counts: the app's other fields — the launcher's search,
+a link or folder name, the local settings page — have no microphone of their
+own and keep the full keyboard. A password field stays a private field.
 
 The draft can be edited by touch (moving the cursor, selecting, deleting).
 Typing into it arrives with Dasher and the conventional keyboard (steps 2 and

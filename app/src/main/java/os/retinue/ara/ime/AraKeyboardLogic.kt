@@ -97,15 +97,28 @@ object AraKeyboardLogic {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** The marker the Ara app's dashboard WebView puts on its fields (ShellWebView.DASHBOARD_FIELD). */
+    const val DASHBOARD_FIELD = "os.retinue.ara.dashboardField"
+
     /**
      * What the keyboard may do in a field: Private wins (a password field in
-     * the Ara app stays private), then a field of the Ara app itself
-     * ([ownPackage]) is Narrow.
+     * the dashboard stays private); then a dashboard field — of the Ara app
+     * itself ([ownPackage]) and marked [DASHBOARD_FIELD] in its
+     * [privateImeOptions] — is Narrow. The app's other fields (the launcher's
+     * search, a folder's name) have no microphone of their own and keep the
+     * full keyboard; another app's marker counts for nothing.
      */
-    fun fieldKind(inputType: Int, imeOptions: Int, pkg: String? = null, ownPackage: String? = null): FieldKind {
+    fun fieldKind(
+        inputType: Int,
+        imeOptions: Int,
+        pkg: String? = null,
+        ownPackage: String? = null,
+        privateImeOptions: String? = null,
+    ): FieldKind {
         val kind = privacy(inputType, imeOptions)
         if (kind == FieldKind.Private) return kind
-        return if (pkg != null && pkg == ownPackage) FieldKind.Narrow else kind
+        val marked = privateImeOptions?.split(',')?.any { it.trim() == DASHBOARD_FIELD } == true
+        return if (pkg != null && pkg == ownPackage && marked) FieldKind.Narrow else kind
     }
 
     private fun privacy(inputType: Int, imeOptions: Int): FieldKind {
@@ -126,9 +139,15 @@ object AraKeyboardLogic {
     const val MAX_TARGET = 200
 
     /** A word for a field's input type, for the model: what kind of text belongs there. */
-    fun inputKind(inputType: Int): String? {
+    fun inputKind(inputType: Int, imeOptions: Int = 0): String? {
         val cls = inputType and InputType.TYPE_MASK_CLASS
         val variation = inputType and InputType.TYPE_MASK_VARIATION
+        // Search boxes usually say so in imeOptions, not in inputType:
+        // Android's SearchView and Chromium's <input type="search"> are plain
+        // text with IME_ACTION_SEARCH.
+        if (cls == InputType.TYPE_CLASS_TEXT &&
+            imeOptions and EditorInfo.IME_MASK_ACTION == EditorInfo.IME_ACTION_SEARCH
+        ) return "search"
         return when (cls) {
             InputType.TYPE_CLASS_NUMBER -> "number"
             InputType.TYPE_CLASS_PHONE -> "phone number"

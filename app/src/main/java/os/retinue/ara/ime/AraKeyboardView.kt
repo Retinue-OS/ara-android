@@ -93,7 +93,8 @@ private fun PrivateField(state: KeyboardUiState, actions: KeyboardActions) {
  */
 @Composable
 private fun NarrowRow(state: KeyboardUiState, actions: KeyboardActions) {
-    if (state.issue != null) StatusLine(state, actions)
+    // A Process or take started in another app still shows, with its Cancel.
+    if (state.issue != null || state.phase != KeyboardPhase.Idle) StatusLine(state, actions)
     Row(
         Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -232,4 +233,5 @@ private fun issueText(issue: KeyboardIssue): Int = when (issue) {
     KeyboardIssue.Unavailable -> R.string.ime_issue_unavailable
     KeyboardIssue.Failed -> R.string.ime_issue_failed
     KeyboardIssue.ClipboardEmpty -> R.string.ime_issue_clipboard_empty
+    KeyboardIssue.PasteTooLong -> R.string.ime_issue_paste_too_long
 }
