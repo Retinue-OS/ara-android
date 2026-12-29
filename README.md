@@ -1418,7 +1418,8 @@ own:
   longer than a draft may be (20 000 characters) is not pulled in whole, as it
   could not be read and replaced in full: select a part of it instead.
 - **Clear** / **Undo**: clear the draft; undo brings back the draft a Process,
-  a Clear or a pull-in replaced.
+  a Clear or a pull-in replaced. A draft that was to replace text in the field
+  (Ara edited it) still does after an undo.
 - **Process**: sends the whole draft to Ara. The draft may be text, an
   instruction about it, or both ("make this friendlier", "answer: yes,
   Thursday works"). Ara's reply replaces the draft; it can be edited,
