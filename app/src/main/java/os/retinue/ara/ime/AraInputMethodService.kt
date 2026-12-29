@@ -50,6 +50,8 @@ data class KeyboardUiState(
      * it): Type it in replaces that text rather than inserting at the cursor.
      */
     val replaces: FieldContext? = null,
+    /** Where the text goes (the app and field), sent with a Process. */
+    val target: FieldTarget? = null,
 )
 
 /**
@@ -70,6 +72,11 @@ data class KeyboardUiState(
  * the draft goes to the instance only on Process. In a password field, or where
  * the app asks keyboards not to learn, there is no draft and no Ara: the
  * view says so and offers only the switch to another keyboard.
+ *
+ * In the Ara app's own fields the dashboard has its own dictation and Ara, so
+ * the keyboard is a narrow row: paste, ⌫, ↵ and the switch key. Elsewhere,
+ * Process tells Ara which app and field the text goes into (EditorInfo's
+ * package, the app's label, the field's hint and input type).
  */
 class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
 
@@ -150,12 +157,44 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         super.onStartInputView(info, restarting)
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        val pkg = info.packageName
+        val kind = AraKeyboardLogic.fieldKind(info.inputType, info.imeOptions, pkg, packageName, info.privateImeOptions)
         state = state.copy(
-            field = AraKeyboardLogic.fieldKind(info.inputType, info.imeOptions),
+            field = kind,
+            // Only a field Process works in learns where its text goes.
+            target = if (kind == FieldKind.Normal) pkg?.let { target(info, it) } else null,
             issue = null,
             micDenied = false,
             showSwitchKey = shouldOfferSwitchingToNextInputMethod(),
         )
+    }
+
+    /** The app and field Android says this input is for (EditorInfo). */
+    private fun target(info: EditorInfo, pkg: String): FieldTarget {
+        // The label the phone shows for the app. Android lets the current
+        // input method see the app it is typing into; a lookup that fails
+        // anyway leaves only the package name.
+        val app = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0))
+        }.getOrNull()
+        return FieldTarget(
+            pkg = pkg,
+            app = AraKeyboardLogic.clip(app),
+            hint = AraKeyboardLogic.clip(info.hintText ?: info.label),
+            kind = AraKeyboardLogic.inputKind(info.inputType, info.imeOptions),
+        )
+    }
+
+    /** The clipboard's text, or null for none (or one the phone keeps from the keyboard). */
+    private fun clipboardText(): String? {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager ?: return null
+        val clip = runCatching { cm.primaryClip }.getOrNull() ?: return null
+        if (clip.itemCount == 0) return null
+        val item = clip.getItemAt(0)
+        // Text only: coercing a URI clip would read its whole content stream
+        // on the main thread.
+        return (item.text ?: item.htmlText?.let { android.text.Html.fromHtml(it, 0) })
+            ?.toString()?.takeIf { it.isNotEmpty() }
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -224,6 +263,31 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 whole
             }
             state = state.copy(draft = state.draft.pulledIn(text), issue = null, replaces = null)
+        }
+
+        // Paste: into the draft where there is one (to be processed or typed
+        // in like any other draft text), else straight into the app's field.
+        override fun paste() {
+            val text = clipboardText() ?: run {
+                state = state.copy(issue = KeyboardIssue.ClipboardEmpty)
+                return
+            }
+            when (state.field) {
+                FieldKind.Normal -> {
+                    if (state.phase != KeyboardPhase.Idle) return
+                    if (state.draft.text.length + text.length > AraKeyboardLogic.MAX_DRAFT) {
+                        state = state.copy(issue = KeyboardIssue.PasteTooLong)
+                        return
+                    }
+                    state = state.copy(draft = state.draft.pasted(text), issue = null)
+                }
+                FieldKind.Narrow -> {
+                    currentInputConnection?.commitText(text, 1)
+                    state = state.copy(issue = null)
+                }
+                // No paste of the keyboard's into a password field.
+                FieldKind.Private -> Unit
+            }
         }
 
         override fun clear() {
@@ -370,6 +434,8 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
     private fun runProcess() {
         val draft = state.draft.text.trim()
         if (draft.isEmpty() || state.phase != KeyboardPhase.Idle) return
+        // Only a Normal field is worked on by Ara; nothing leaves the phone from the others.
+        if (state.field != FieldKind.Normal) return
         if (draft.length > AraKeyboardLogic.MAX_DRAFT) {
             state = state.copy(issue = KeyboardIssue.TooLong)
             return
@@ -381,7 +447,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         val mine = ++generation
         work = scope.launch {
             try {
-                val r = client.process(draft, field)
+                val r = client.process(draft, field, state.target)
                 if (mine == generation) {
                     state = when (r) {
                         is KeyboardResult.Text -> state.copy(
@@ -405,6 +471,7 @@ interface KeyboardActions {
     fun process()
     fun typeIn()
     fun pullIn()
+    fun paste()
     fun clear()
     fun undo()
     fun enter()

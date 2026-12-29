@@ -32,10 +32,10 @@ class AraKeyboardClient(private val context: Context) {
 
     private val store = AraStore(context)
 
-    suspend fun process(draft: String, field: FieldContext?): KeyboardResult = call { _, base ->
+    suspend fun process(draft: String, field: FieldContext?, target: FieldTarget?): KeyboardResult = call { _, base ->
         Request.Builder()
             .url(AraKeyboardLogic.processUrl(base))
-            .post(AraKeyboardLogic.processBody(draft, field).toRequestBody(JSON))
+            .post(AraKeyboardLogic.processBody(draft, field, target).toRequestBody(JSON))
             .build()
     }
 
