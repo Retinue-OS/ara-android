@@ -192,6 +192,7 @@ private fun issueText(issue: KeyboardIssue): Int = when (issue) {
     KeyboardIssue.SignIn -> R.string.ime_issue_sign_in
     KeyboardIssue.TooLong -> R.string.ime_issue_too_long
     KeyboardIssue.FieldTooLong -> R.string.ime_issue_field_too_long
+    KeyboardIssue.FieldUnreadable -> R.string.ime_issue_field_unreadable
     KeyboardIssue.Busy -> R.string.ime_issue_busy
     KeyboardIssue.Unavailable -> R.string.ime_issue_unavailable
     KeyboardIssue.Failed -> R.string.ime_issue_failed

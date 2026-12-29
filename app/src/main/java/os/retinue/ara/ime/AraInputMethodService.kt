@@ -93,6 +93,13 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
 
     private var state by mutableStateOf(KeyboardUiState())
 
+    /**
+     * The selection's start in the field, as the editor reports it
+     * (EditorInfo, then onUpdateSelection); -1 when unknown. A field read in
+     * parts is placed only when the text before the cursor is this long.
+     */
+    private var selStart = -1
+
     override fun onCreate() {
         super.onCreate()
         savedState.performRestore(null)
@@ -121,6 +128,19 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 }
             }
         }
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        selStart = attribute?.initialSelStart ?: -1
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = minOf(newSelStart, newSelEnd)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -299,21 +319,43 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         }
     }
 
-    /** The field's text to send with a Process: the selection, else the whole field read in full. */
+    /**
+     * The field's text to send with a Process: the selection, else the whole
+     * field read in full. An editor that cannot place its text
+     * (getSurroundingText null or offset -1, as web views' fields often) is
+     * read the way Pull in reads it, before, selected and after the cursor —
+     * or Process would go without the field, and an instruction about it
+     * ("delete all but the last sentence") would come back as the text.
+     */
     private fun fieldContext(ic: InputConnection?): FieldContext? {
-        val around = ic?.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return null
-        return AraKeyboardLogic.fieldContext(
-            around.text.toString(), around.selectionStart, around.selectionEnd, around.offset,
-        )
+        ic ?: return null
+        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
+        if (around != null && around.offset >= 0) {
+            return AraKeyboardLogic.fieldContext(
+                around.text.toString(), around.selectionStart, around.selectionEnd, around.offset,
+            )
+        }
+        val (before, selected, after) = parts(ic)
+        return AraKeyboardLogic.fieldFromParts(before, selected, after, selStart)
     }
+
+    /** The field's text before, selected and after the cursor, each up to MAX_DRAFT. */
+    private fun parts(ic: InputConnection): Triple<String, String, String> = Triple(
+        ic.getTextBeforeCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty(),
+        ic.getSelectedText(0)?.toString().orEmpty(),
+        ic.getTextAfterCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty(),
+    )
 
     /** Whether the field still holds [target]'s text where it was sent from. */
     private fun stillThere(ic: InputConnection, target: FieldContext): Boolean {
         val now = if (target.selection) fieldContext(ic)?.takeIf { it.selection } else fieldContext(ic)
         if (now != null && now.start == target.start && now.text == target.text) return true
         // The selection may have collapsed since (the cursor moved): read the span itself.
-        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return false
-        if (around.offset < 0) return false
+        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
+        if (around == null || around.offset < 0) {
+            val (before, selected, after) = parts(ic)
+            return AraKeyboardLogic.stillThereInParts(before, selected, after, selStart, target)
+        }
         val from = target.start - around.offset
         val to = target.end - around.offset
         val text = around.text.toString()
