@@ -155,12 +155,14 @@ object AraKeyboardLogic {
      * [before] reaches back to the field's start: it must be as long as the
      * selection's start the editor reports ([selStart], -1 for unknown) —
      * an editor may return only the current paragraph, and a replace would
-     * then overwrite the wrong text. Null when that does not hold, when
-     * either side came back full (the field may hold more than was read), or
-     * for nothing to send.
+     * then overwrite the wrong text. [selected] must be as long as the
+     * reported selection too (up to [selEnd]): getSelectedText returns null
+     * when it fails, and the selected text would be missing from the middle.
+     * Null when either does not hold, when either side came back full (the
+     * field may hold more than was read), or for nothing to send.
      */
-    fun fieldFromParts(before: String, selected: String, after: String, selStart: Int): FieldContext? {
-        if (!readFromStart(before, after, selStart)) return null
+    fun fieldFromParts(before: String, selected: String, after: String, selStart: Int, selEnd: Int): FieldContext? {
+        if (!readFromStart(before, selected, after, selStart, selEnd)) return null
         if (selected.isNotEmpty()) {
             if (selected.isBlank() || selected.length > MAX_DRAFT) return null
             return FieldContext(selected, before.length, before.length + selected.length, selection = true)
@@ -175,8 +177,10 @@ object AraKeyboardLogic {
      * [fieldFromParts] way: the field read in full holds its text at its
      * place — and, for the whole field, nothing else.
      */
-    fun stillThereInParts(before: String, selected: String, after: String, selStart: Int, target: FieldContext): Boolean {
-        if (!readFromStart(before, after, selStart)) return false
+    fun stillThereInParts(
+        before: String, selected: String, after: String, selStart: Int, selEnd: Int, target: FieldContext,
+    ): Boolean {
+        if (!readFromStart(before, selected, after, selStart, selEnd)) return false
         val full = before + selected + after
         if (target.start < 0 || target.end > full.length || target.start > target.end) return false
         if (full.substring(target.start, target.end) != target.text) return false
@@ -184,8 +188,9 @@ object AraKeyboardLogic {
     }
 
     /** A parts read that is whole and placed: from the field's start to its end. */
-    private fun readFromStart(before: String, after: String, selStart: Int): Boolean =
-        selStart >= 0 && before.length == selStart && before.length < MAX_DRAFT && after.length < MAX_DRAFT
+    private fun readFromStart(before: String, selected: String, after: String, selStart: Int, selEnd: Int): Boolean =
+        selStart >= 0 && before.length == selStart && selected.length == selEnd - selStart &&
+            before.length < MAX_DRAFT && after.length < MAX_DRAFT
 
     /** Whether a Process reply asks for the field's text to be replaced ({"mode": "replace"}). */
     fun replyReplaces(body: String): Boolean = runCatching {
