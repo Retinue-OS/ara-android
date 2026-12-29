@@ -93,6 +93,9 @@ function openFromHash() {
   const hash = location.hash || '';
   if (hash === '#add') {
     openEditor(L.newDraft(newId()));
+  } else if (hash === '#wake-clips') {
+    const section = $('[data-wake-clips-section]');
+    if (section && !section.hidden && !$('[data-wake-card]').hidden) section.scrollIntoView({ block: 'start' });
   } else if (hash.startsWith('#edit=')) {
     const id = decodeURIComponent(hash.slice('#edit='.length));
     const row = (state.endpoints || []).find((r) => r.id === id);
@@ -200,14 +203,41 @@ function renderWake() {
   const notes = $('[data-wake-notes]');
   notes.replaceChildren(...L.wakeNotes(w).map(noteBox));
   const threshold = $('[data-wake-threshold]');
-  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) threshold.value = String(w.threshold);
-  $('[data-wake-threshold-value]').textContent = Number(threshold.value).toFixed(2);
+  if (document.activeElement !== threshold && Number.isFinite(w.threshold)) showThreshold(w.threshold);
+  $('[data-wake-teach]').checked = !!w.teach;
+  setValue($('[data-wake-teach-url]'), w.teachUrl || '');
+  $('[data-wake-teach-note]').textContent = L.teachNote(w);
+  const keep = String(L.teachKeep(w.teachKeepHours));
+  for (const r of document.querySelectorAll('input[name="wake-teach-keep"]')) r.checked = r.value === keep;
+  const clips = Array.isArray(w.clips) ? w.clips : [];
+  $('[data-wake-clips-section]').hidden = !w.teach && !clips.length;
+  $('[data-wake-clips-line]').textContent = L.clipsLine(clips);
+  $('[data-wake-clips]').replaceChildren(...clips.map((c) => wakeClipItem(c, w.playingClip)));
+  const frames = String(L.wakeFrames(w.frames));
+  for (const r of document.querySelectorAll('input[name="wake-frames"]')) r.checked = r.value === frames;
   $('[data-wake-models-line]').textContent = L.wakeModelsLine(w);
   $('[data-wake-active]').textContent = L.wakeActiveLine(w);
   const models = Array.isArray(w.models) ? w.models : [];
   $('[data-wake-models]').replaceChildren(...models.map((m) => wakeModelItem(m, w)));
   for (const sel of ['[data-wake-features]', '[data-wake-phrase]', '[data-wake-pick]']) $(sel).disabled = !!w.busy;
   $('[data-wake-message]').textContent = w.busy ? 'Working…' : (w.message || '');
+}
+
+function wakeClipItem(c, playingId) {
+  const row = L.clipRow(c, playingId);
+  const li = el('li', `endpoint clip${row.silent ? ' silent' : ''}`);
+  const who = el('div', 'who');
+  who.append(el('div', 'name', row.title));
+  if (row.status) who.append(el('div', 'summary', row.status));
+  li.append(who);
+  const actions = el('div', 'actions');
+  for (const a of row.actions) {
+    const b = button(a.label, () => send(a.msg), `btn${a.primary ? ' primary' : ''}${a.danger ? ' danger' : ''}`);
+    b.setAttribute('aria-label', `${a.label}: wake at ${row.title}`);
+    actions.append(b);
+  }
+  li.append(actions);
+  return li;
 }
 
 function wakeModelItem(m, w) {
@@ -575,10 +605,40 @@ $('[data-split-recents]').addEventListener('change', (e) => send({ type: 'split.
 for (const r of document.querySelectorAll('input[name="wake-mode"]')) {
   r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.mode', mode: r.value }); });
 }
+// The threshold: a logarithmic slider (L.wakePos/L.wakeAt, track 0..1000) and a field for the number.
+function showThreshold(value, fromField = false) {
+  const v = L.wakeRound(value);
+  if (v === null) return;
+  $('[data-wake-threshold]').value = String(Math.round(L.wakePos(v) * 1000));
+  if (!fromField) setValue($('[data-wake-threshold-number]'), String(v));
+}
+$('[data-wake-ticks]').replaceChildren(...L.WAKE_TICKS.map((t) => {
+  const dot = document.createElement('i');
+  dot.style.left = `${(L.wakePos(t) * 100).toFixed(2)}%`;
+  return dot;
+}));
 $('[data-wake-threshold]').addEventListener('input', (e) => {
-  $('[data-wake-threshold-value]').textContent = Number(e.target.value).toFixed(2);
+  $('[data-wake-threshold-number]').value = String(L.wakeAt(Number(e.target.value) / 1000));
 });
-$('[data-wake-threshold]').addEventListener('change', (e) => send({ type: 'wake.threshold', value: Number(e.target.value) }));
+$('[data-wake-threshold]').addEventListener('change', (e) => {
+  send({ type: 'wake.threshold', value: L.wakeAt(Number(e.target.value) / 1000) });
+});
+$('[data-wake-threshold-number]').addEventListener('input', (e) => showThreshold(e.target.value, true));
+$('[data-wake-threshold-number]').addEventListener('change', (e) => {
+  const v = L.wakeRound(e.target.value.replace(',', '.'));
+  if (v === null) return;
+  e.target.value = String(v); // out of range or too fine: shown as taken
+  showThreshold(v, true);
+  send({ type: 'wake.threshold', value: v });
+});
+$('[data-wake-teach]').addEventListener('change', (e) => send({ type: 'wake.teach', on: e.target.checked }));
+for (const r of document.querySelectorAll('input[name="wake-teach-keep"]')) {
+  r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.teach.keep', hours: Number(r.value) }); });
+}
+$('[data-wake-teach-url]').addEventListener('change', (e) => send({ type: 'wake.teach.url', url: e.target.value.trim() }));
+for (const r of document.querySelectorAll('input[name="wake-frames"]')) {
+  r.addEventListener('change', () => { if (r.checked) send({ type: 'wake.frames', frames: Number(r.value) }); });
+}
 $('[data-wake-features]').addEventListener('click', () => send({ type: 'wake.features' }));
 $('[data-wake-phrase]').addEventListener('click', () => {
   const url = $('[data-wake-url]').value.trim();

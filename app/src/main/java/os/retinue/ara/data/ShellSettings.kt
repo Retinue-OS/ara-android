@@ -36,6 +36,16 @@ data class ShellSettings(
      * hand the app its own older values instead.
      */
     val deviceWebSettings: Map<String, String> = emptyMap(),
+    /**
+     * "Teach wake word": each wake's audio is kept for a while, and the user
+     * may send it to the wake word generator project [teachWakeUrl] as right
+     * or wrong (see os.retinue.ara.wake.WakeClips). Off until turned on.
+     */
+    val teachWake: Boolean = false,
+    /** The generator project's page address (`https://…/#p/<project>`), as the user typed it. */
+    val teachWakeUrl: String = "",
+    /** How long its clips wait for an answer, in hours (one of os.retinue.ara.wake.WakeTeachLogic.KEEP_CHOICES). */
+    val teachWakeKeepHours: Int = 24,
 ) {
     val endpointSet: EndpointSet get() = EndpointSet(endpoints, currentEndpointId)
 

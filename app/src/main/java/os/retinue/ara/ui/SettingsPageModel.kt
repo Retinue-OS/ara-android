@@ -13,6 +13,7 @@ import os.retinue.ara.health.HealthSyncStatus
 import os.retinue.ara.settings.FailureInfo
 import os.retinue.ara.settings.SettingsPageState
 import os.retinue.ara.settings.UpdatesInfo
+import os.retinue.ara.settings.WakeClipRow
 import os.retinue.ara.settings.WakeInfo
 import os.retinue.ara.settings.wakeModelRows
 import os.retinue.ara.shell.PageState
@@ -23,7 +24,9 @@ import os.retinue.ara.update.UpdateState
 import os.retinue.ara.wake.WakeMode
 import os.retinue.ara.wake.WakeModelEntry
 import os.retinue.ara.wake.WakeModelStatus
+import os.retinue.ara.wake.WakeClips
 import os.retinue.ara.wake.WakeStatus
+import os.retinue.ara.wake.WakeTeachLogic
 
 /** What the wake phrase's card shows, besides the stored settings. */
 internal data class WakeConditions(
@@ -41,6 +44,9 @@ internal data class WakeConditions(
     val modelMessage: String?,
     /** The instances a phrase heard now would wake (WakeRuntime.listening). */
     val listening: Set<String> = emptySet(),
+    /** "Teach wake word": the clips waiting (WakeClips.clips) and the one playing. */
+    val clips: List<WakeClips.Clip> = emptyList(),
+    val playingClip: String? = null,
 )
 
 /**
@@ -66,6 +72,14 @@ internal fun settingsPageState(
 ): SettingsPageState {
     val shown = settings.current
     val shownWake = shown?.wake ?: EndpointWake.OFF
+    // Weekday and time in the phone's language: a list of a day or a week reads by them.
+    val clipTime = java.text.SimpleDateFormat(
+        android.text.format.DateFormat.getBestDateTimePattern(
+            java.util.Locale.getDefault(),
+            if (android.text.format.DateFormat.is24HourFormat(context)) "EEEHHmm" else "EEEhmma",
+        ),
+        java.util.Locale.getDefault(),
+    )
     val labels = EndpointLabels.labels(settings.endpoints)
     return SettingsPageState(
         version = BuildConfig.VERSION_NAME,
@@ -86,6 +100,21 @@ internal fun settingsPageState(
         wake = WakeInfo(
             mode = shownWake.mode,
             threshold = shownWake.threshold,
+            frames = shownWake.confirmFrames,
+            teach = settings.teachWake,
+            teachUrl = settings.teachWakeUrl,
+            teachUrlValid = WakeTeachLogic.parseTarget(settings.teachWakeUrl) != null,
+            teachKeepHours = settings.teachWakeKeepHours,
+            clips = wake.clips.map { c ->
+                WakeClipRow(
+                    id = c.id,
+                    heard = clipTime.format(java.util.Date(c.heardAt)),
+                    silent = c.silent,
+                    sending = c.sending,
+                    error = c.error,
+                )
+            },
+            playingClip = wake.playingClip,
             status = wakeStatusText(context, shownWakeStatus(wake, shown?.id, shownWake.wakeMode)),
             micGranted = wake.micGranted,
             // The shown instance's own model: one of the list, and on the phone.
@@ -139,6 +168,7 @@ private fun wakeStatusText(context: Context, status: WakeStatus): String = when 
     WakeStatus.Listening -> context.getString(R.string.wake_status_listening)
     WakeStatus.PausedForVoice -> context.getString(R.string.wake_status_paused)
     WakeStatus.PausedForOtherApp -> context.getString(R.string.wake_status_paused_other_app)
+    WakeStatus.PausedForClip -> context.getString(R.string.wake_status_paused_clip)
     is WakeStatus.Error -> context.getString(R.string.wake_status_error, status.message)
 }
 

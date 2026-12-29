@@ -1018,7 +1018,7 @@ settings), `update/UpdateInstaller.kt` and `update/UpdateReceiver.kt` (the
 Say the phrase and the web app opens a thread in continuous voice mode.
 
 **Per instance.** The wake phrase is set per endpoint on this phone
-(`Endpoint.wake`: mode, threshold, phrase model), on the settings page under
+(`Endpoint.wake`: mode, threshold, frames in a row, phrase model), on the settings page under
 *This app with* that endpoint, so a phrase always wakes the instance it
 belongs to. The endpoint shown and those working in the background
 ([Instance states](#instance-states)) are listened for at once, each with its
@@ -1042,7 +1042,12 @@ Ara runs [openWakeWord](https://github.com/dscripka/openWakeWord) on the device
 with ONNX Runtime: 16 kHz mono audio in 80 ms frames → `melspectrogram.onnx`
 (scaled `x/10 + 2`) → 76-frame windows → `embedding_model.onnx` → the last 16
 embeddings → the phrase model → a score. A score at or above the threshold
-(default 0.5) is a wake; a 2 s refractory period suppresses repeats. The
+(default 0.5, settable from 0.1 to 0.99) for the chosen number of frames in a
+row (1 to 4, default 1) is a wake; a 2 s refractory period suppresses repeats.
+The threshold slider is logarithmic in 1 − threshold, so it gets finer
+towards 0.99; its dots mark every 0.05 (close on the left, far apart on the
+right), and a number field beside it takes an exact value. Several frames in a row ignore
+short spikes, which the phrase itself outlasts. The
 pipeline was checked against openWakeWord's own Python implementation on the
 v0.5.1 release models (scores equal to within 1e-6, same detections).
 
@@ -1149,6 +1154,45 @@ export the `.onnx`. Put the file somewhere the phone can reach — e.g. on the
 Retinue host, where the client certificate is used for the download — and enter
 its URL under **Add from URL**, or copy it to the phone and use **Upload a model file…**. Raise the threshold
 if it wakes too easily, lower it if it is hard to trigger.
+
+**Teach wake word.** With *Keep each wake's audio* on and a wake word
+generator project named by its page address (`https://…/#p/<project>`), the
+listener keeps the last 3 s it heard in memory, and each wake leaves that
+audio as a clip in the app's own storage (`noBackupFilesDir`: never backed up,
+not cleared with the cache), listed in an index there, so clips survive a
+restart of the app or the phone. They wait for the time the user chose
+(1 hour, 1 day by default, or 1 week, counted from the wake, so a shorter
+choice applies to the clips waiting too; at most 50, the oldest go first), to be
+gone through later, e.g. in the morning after a night of false wakes: nothing
+rings or pops up, a small chip at the bottom right says how many wait and
+opens the list on the settings page (wake card); its × hides it until the next
+wake, and it is not shown over the lock screen. There each clip has **Play**
+(again to stop; wake detection pauses meanwhile, so the phone does not wake
+on its own playback), **Right** (upload as a recording of the phrase),
+**Wrong** (as other talk) and **Discard** (delete); none while it is being
+sent. A clip whose voice conversation closed without speech is marked
+**silent**, a likely false wake. The mark comes from the page's voice flag
+(`setVoiceActive`): taken within 20 s of the wake and given back within the
+page's no-speech window (`retinue-voice-nospeech-ms`) plus 5 s is silent; held
+more than twice that window plus 15 s, there was a take and an answer; in
+between, or with no conversation at all, it stays unmarked. It is a hint,
+never a verdict: each clip is answered by its own tap. The upload is the clip's last 2 s, where
+the wake came, for either answer: the generator trains on a phrase clip's
+first 2 s and cuts other talk into 2 s windows from its start, so a longer
+clip would lose exactly the part that woke the phone (`setting` `ara-wake`).
+Times are wall-clock; expiry is checked at the app's start, when it comes to
+the front and before each action, and an inexact alarm at the earliest expiry
+starts the app if it is not running (`WakeClipsExpiry`, which keeps the
+process alive until the files are deleted and the list written), so a clip goes within
+minutes of its time even when the app is never opened. Switching the feature
+off deletes every clip; an address that names no project keeps them, sends
+none and keeps no new ones. One whose upload
+failed waits at least 2 minutes more for another try. Nothing is uploaded
+without a tap. The upload is a `POST <base>/api/projects/<project>/recordings`
+with the client certificate of the endpoint shown, by a client that follows
+no redirects, so the certificate reaches only the host the user typed. The
+dashboard's WebView still presents it only to the endpoint's own origin
+(`WakeClips`, `WakeTeachLogic`).
 
 ## Keyboard for other devices
 

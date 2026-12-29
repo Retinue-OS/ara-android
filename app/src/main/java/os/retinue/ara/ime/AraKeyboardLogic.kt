@@ -84,7 +84,7 @@ enum class FieldKind {
 }
 
 /** Why a request to the instance did not give a text. */
-enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, FieldTooLong, Busy, Unavailable, Failed, ClipboardEmpty }
+enum class KeyboardIssue { NoEndpoint, NotOffered, SignIn, TooLong, FieldTooLong, FieldUnreadable, Busy, Unavailable, Failed, ClipboardEmpty, PasteTooLong }
 
 /** The pure rules of the Ara keyboard (the system input method, see AraInputMethodService). */
 object AraKeyboardLogic {
@@ -216,6 +216,51 @@ object AraKeyboardLogic {
         return FieldContext(whole, 0, whole.length, selection = false)
     }
 
+    /**
+     * The fallback for an editor that cannot say where its text sits
+     * (getSurroundingText null, or offset -1 — web views' fields often):
+     * the field from what it returned before the cursor, selected, and after
+     * it, each asked for up to [MAX_DRAFT]. The places are absolute only if
+     * [before] reaches back to the field's start: it must be as long as the
+     * selection's start the editor reports ([selStart], -1 for unknown) —
+     * an editor may return only the current paragraph, and a replace would
+     * then overwrite the wrong text. [selected] must be as long as the
+     * reported selection too (up to [selEnd]): getSelectedText returns null
+     * when it fails, and the selected text would be missing from the middle.
+     * Null when either does not hold, when either side came back full (the
+     * field may hold more than was read), or for nothing to send.
+     */
+    fun fieldFromParts(before: String, selected: String, after: String, selStart: Int, selEnd: Int): FieldContext? {
+        if (!readFromStart(before, selected, after, selStart, selEnd)) return null
+        if (selected.isNotEmpty()) {
+            if (selected.isBlank() || selected.length > MAX_DRAFT) return null
+            return FieldContext(selected, before.length, before.length + selected.length, selection = true)
+        }
+        val whole = wholeField(before, after) ?: return null
+        if (whole.isBlank()) return null
+        return FieldContext(whole, 0, whole.length, selection = false)
+    }
+
+    /**
+     * Whether [target] is still where it was sent from, read the
+     * [fieldFromParts] way: the field read in full holds its text at its
+     * place — and, for the whole field, nothing else.
+     */
+    fun stillThereInParts(
+        before: String, selected: String, after: String, selStart: Int, selEnd: Int, target: FieldContext,
+    ): Boolean {
+        if (!readFromStart(before, selected, after, selStart, selEnd)) return false
+        val full = before + selected + after
+        if (target.start < 0 || target.end > full.length || target.start > target.end) return false
+        if (full.substring(target.start, target.end) != target.text) return false
+        return target.selection || full.length == target.text.length
+    }
+
+    /** A parts read that is whole and placed: from the field's start to its end. */
+    private fun readFromStart(before: String, selected: String, after: String, selStart: Int, selEnd: Int): Boolean =
+        selStart >= 0 && before.length == selStart && selected.length == selEnd - selStart &&
+            before.length < MAX_DRAFT && after.length < MAX_DRAFT
+
     /** Whether a Process reply asks for the field's text to be replaced ({"mode": "replace"}). */
     fun replyReplaces(body: String): Boolean = runCatching {
         json.parseToJsonElement(body).jsonObject["mode"]?.jsonPrimitive?.contentOrNull == "replace"
@@ -231,6 +276,8 @@ object AraKeyboardLogic {
         404, 405 -> KeyboardIssue.NotOffered
         401, 403 -> KeyboardIssue.SignIn
         413 -> KeyboardIssue.TooLong
+        // The draft only edits the field's text, which the keyboard could not send.
+        422 -> KeyboardIssue.FieldUnreadable
         429 -> KeyboardIssue.Busy
         502, 503, 504 -> KeyboardIssue.Unavailable
         else -> KeyboardIssue.Failed

@@ -21,7 +21,8 @@ enum class WakeMode(val key: String) {
 
 /**
  * One instance whose wake phrase may be listened for: the endpoint, its wake
- * mode, threshold and phrase model, and whether it is the one shown.
+ * mode, threshold and phrase model, whether it is the one shown, and how many
+ * frames in a row must reach the threshold.
  */
 data class WakeTarget(
     val endpointId: String,
@@ -30,6 +31,7 @@ data class WakeTarget(
     /** The phrase model's id in the wake model library (null: none chosen). */
     val modelId: String?,
     val foreground: Boolean,
+    val frames: Int = 1,
 )
 
 /**
@@ -51,7 +53,10 @@ object WakeTargets {
                 val wake = e.wake ?: return@mapNotNull null
                 val mode = wake.wakeMode
                 if (mode == WakeMode.Off) return@mapNotNull null
-                WakeTarget(e.id, mode, wake.threshold, wake.modelId, foreground = state == InstanceState.Foreground)
+                WakeTarget(
+                    e.id, mode, wake.threshold, wake.modelId,
+                    foreground = state == InstanceState.Foreground, frames = wake.confirmFrames,
+                )
             }
             .sortedByDescending { it.foreground }
     }
@@ -120,19 +125,24 @@ class WakeScorer(
 
 /**
  * The scorers of the phrases one listener listens for, in [WakeTargets]
- * order: phrase p has the threshold [thresholds]`[p]` and is scored by the
- * model [modelOf]`[p]`. Instances that share a model share the phrase, and
+ * order: phrase p has the threshold [thresholds]`[p]`, needs [frames]`[p]`
+ * frames in a row at or above it, and is scored by the model [modelOf]`[p]`. Instances that share a model share the phrase, and
  * no score can tell which of them was meant: whichever of their thresholds
  * the score reaches, the wake goes to the first of them (the one shown,
  * else the first in the list). Otherwise the lowest threshold would always
  * win, a score rising through it first.
  */
-class WakePhraseScorers(thresholds: List<Float>, private val modelOf: List<Int>) {
+class WakePhraseScorers(
+    thresholds: List<Float>,
+    private val modelOf: List<Int>,
+    frames: List<Int> = thresholds.map { 1 },
+) {
     init {
         require(thresholds.size == modelOf.size) { "One model per phrase" }
+        require(thresholds.size == frames.size) { "One frame count per phrase" }
     }
 
-    private val scorers = thresholds.map { WakeScorer(threshold = it) }
+    private val scorers = thresholds.indices.map { WakeScorer(threshold = thresholds[it], consecutiveFrames = frames[it].coerceAtLeast(1)) }
     private val takes = takers(modelOf)
 
     /** Feed one frame's [scores] (one per model); the phrase (its index) the frame wakes, or null. */

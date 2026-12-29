@@ -86,6 +86,7 @@ class AraKeyboardLogicTest {
         assertEquals(KeyboardIssue.SignIn, AraKeyboardLogic.issueFor(401))
         assertEquals(KeyboardIssue.SignIn, AraKeyboardLogic.issueFor(403))
         assertEquals(KeyboardIssue.TooLong, AraKeyboardLogic.issueFor(413))
+        assertEquals(KeyboardIssue.FieldUnreadable, AraKeyboardLogic.issueFor(422))
         assertEquals(KeyboardIssue.Busy, AraKeyboardLogic.issueFor(429))
         assertEquals(KeyboardIssue.Unavailable, AraKeyboardLogic.issueFor(502))
         assertEquals(KeyboardIssue.Failed, AraKeyboardLogic.issueFor(400))
@@ -117,6 +118,46 @@ class AraKeyboardLogicTest {
         assertFalse(AraKeyboardLogic.replyReplaces("""{"text":"Hi","mode":"insert"}"""))
         assertFalse(AraKeyboardLogic.replyReplaces("""{"text":"Hi"}"""), "an older server inserts")
         assertFalse(AraKeyboardLogic.replyReplaces("nope"))
+    }
+
+    @Test
+    fun anEditorThatCannotPlaceItsTextIsReadInParts() {
+        // No selection: the whole field, before and after the cursor.
+        assertEquals(FieldContext("Hi there", 0, 8, false), AraKeyboardLogic.fieldFromParts("Hi ", "", "there", 3, 3))
+        // A selection, placed after what precedes it.
+        assertEquals(FieldContext("there", 3, 8, true), AraKeyboardLogic.fieldFromParts("Hi ", "there", "!", 3, 8))
+        // Before the cursor shorter than the cursor's place: only part of the
+        // field came back (a paragraph), so nothing could be placed.
+        assertNull(AraKeyboardLogic.fieldFromParts("there", "", "!", 9, 9))
+        assertNull(AraKeyboardLogic.fieldFromParts("Hi ", "there", "", 10, 15))
+        // A selection the editor reports and does not return: its text would be
+        // missing from the middle ("abc[def]ghi" read as "abcghi").
+        assertNull(AraKeyboardLogic.fieldFromParts("abc", "", "ghi", 3, 6))
+        // The cursor's place unknown: nothing.
+        assertNull(AraKeyboardLogic.fieldFromParts("Hi ", "", "there", -1, -1))
+        // Empty, blank, or a side that came back full: nothing.
+        assertNull(AraKeyboardLogic.fieldFromParts("", "", "", 0, 0))
+        assertNull(AraKeyboardLogic.fieldFromParts(" ", "", " ", 1, 1))
+        assertNull(AraKeyboardLogic.fieldFromParts("Hi", " ", "", 2, 3))
+        val max = AraKeyboardLogic.MAX_DRAFT
+        assertNull(AraKeyboardLogic.fieldFromParts("x".repeat(max), "", "", max, max))
+        assertNull(AraKeyboardLogic.fieldFromParts("", "y", "x".repeat(max), 0, 1))
+        assertNull(AraKeyboardLogic.fieldFromParts("x".repeat(max - 1), "", "yy", max - 1, max - 1))
+    }
+
+    @Test
+    fun aTargetReadInPartsIsStillThereOnlyAsSent() {
+        val whole = FieldContext("Hi there", 0, 8, false)
+        assertTrue(AraKeyboardLogic.stillThereInParts("Hi ", "", "there", 3, 3, whole))
+        assertTrue(AraKeyboardLogic.stillThereInParts("", "Hi there", "", 0, 8, whole))
+        assertFalse(AraKeyboardLogic.stillThereInParts("Hi ", "", "there!", 3, 3, whole), "the field grew")
+        assertFalse(AraKeyboardLogic.stillThereInParts("Hi ", "", "there", 7, 7, whole), "read in part")
+        assertFalse(AraKeyboardLogic.stillThereInParts("Hi ", "", "there", 3, 6, whole), "a selection not returned")
+        val sel = FieldContext("there", 3, 8, true)
+        // The selection collapsed since: its span is read.
+        assertTrue(AraKeyboardLogic.stillThereInParts("Hi there", "", "!", 8, 8, sel))
+        assertFalse(AraKeyboardLogic.stillThereInParts("Hi, there", "", "", 9, 9, sel), "moved")
+        assertFalse(AraKeyboardLogic.stillThereInParts("Hi", "", "", 2, 2, sel), "gone")
     }
 
     @Test

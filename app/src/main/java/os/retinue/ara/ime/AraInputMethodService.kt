@@ -3,7 +3,6 @@ package os.retinue.ara.ime
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.icu.text.BreakIterator
 import android.inputmethodservice.InputMethodService
 import android.view.KeyEvent
 import android.view.View
@@ -33,9 +32,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import os.retinue.ara.ui.AraTheme
 import os.retinue.ara.ui.MicPermissionActivity
-
-/** How far back ⌫ reads to find the last visible character (ZWJ sequences run long). */
-private const val GRAPHEME_WINDOW = 64
 
 /** What the keyboard is busy with, if anything. */
 enum class KeyboardPhase { Idle, Recording, Transcribing, Processing }
@@ -104,6 +100,15 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
 
     private var state by mutableStateOf(KeyboardUiState())
 
+    /**
+     * The selection's start and end in the field, as the editor reports them
+     * (EditorInfo, then onUpdateSelection); -1 when unknown. A field read in
+     * parts is placed only when the text before the cursor and the selected
+     * text are as long as these say.
+     */
+    private var selStart = -1
+    private var selEnd = -1
+
     override fun onCreate() {
         super.onCreate()
         savedState.performRestore(null)
@@ -132,6 +137,21 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 }
             }
         }
+    }
+
+    override fun onStartInput(attribute: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(attribute, restarting)
+        selStart = attribute?.initialSelStart ?: -1
+        selEnd = attribute?.initialSelEnd ?: -1
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        selStart = minOf(newSelStart, newSelEnd)
+        selEnd = maxOf(newSelStart, newSelEnd)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
@@ -279,27 +299,15 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             }
         }
 
-        // As a standard keyboard does: a selection is deleted as a whole;
-        // otherwise the one visible character (grapheme cluster, so 👍🏽, 🇨🇭,
-        // 👨‍👩‍👧 or a decomposed é go whole) before the cursor; with nothing
-        // before it — or a field that tells nothing, as a terminal or a chip
-        // field may — a Delete key press, which the field handles itself.
+        // A Delete key press, sent at once: the app deletes the selection,
+        // or the character (grapheme) before the cursor, itself — EditText,
+        // WebView and terminals alike. Asking the field first
+        // (getSelectedText, getTextBeforeCursor) blocks for up to ~2 s in
+        // apps that answer slowly or not at all, and the deletion then lands
+        // wherever the cursor has moved meanwhile.
         override fun backspace() {
-            val ic = currentInputConnection ?: return
-            val selected = ic.getSelectedText(0)
-            if (!selected.isNullOrEmpty()) {
-                ic.commitText("", 1)
-                return
-            }
-            val before = ic.getTextBeforeCursor(GRAPHEME_WINDOW, 0)?.toString()
-            if (before.isNullOrEmpty()) {
-                sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
-                return
-            }
-            val boundaries = BreakIterator.getCharacterInstance()
-            boundaries.setText(before)
-            val start = boundaries.preceding(before.length).coerceAtLeast(0)
-            ic.deleteSurroundingText(before.length - start, 0) // UTF-16 units
+            currentInputConnection ?: return
+            sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
         }
 
         override fun switchKeyboard() {
@@ -367,21 +375,43 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         }
     }
 
-    /** The field's text to send with a Process: the selection, else the whole field read in full. */
+    /**
+     * The field's text to send with a Process: the selection, else the whole
+     * field read in full. An editor that cannot place its text
+     * (getSurroundingText null or offset -1, as web views' fields often) is
+     * read the way Pull in reads it, before, selected and after the cursor —
+     * or Process would go without the field, and an instruction about it
+     * ("delete all but the last sentence") would come back as the text.
+     */
     private fun fieldContext(ic: InputConnection?): FieldContext? {
-        val around = ic?.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return null
-        return AraKeyboardLogic.fieldContext(
-            around.text.toString(), around.selectionStart, around.selectionEnd, around.offset,
-        )
+        ic ?: return null
+        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
+        if (around != null && around.offset >= 0) {
+            return AraKeyboardLogic.fieldContext(
+                around.text.toString(), around.selectionStart, around.selectionEnd, around.offset,
+            )
+        }
+        val (before, selected, after) = parts(ic)
+        return AraKeyboardLogic.fieldFromParts(before, selected, after, selStart, selEnd)
     }
+
+    /** The field's text before, selected and after the cursor, each up to MAX_DRAFT. */
+    private fun parts(ic: InputConnection): Triple<String, String, String> = Triple(
+        ic.getTextBeforeCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty(),
+        ic.getSelectedText(0)?.toString().orEmpty(),
+        ic.getTextAfterCursor(AraKeyboardLogic.MAX_DRAFT, 0)?.toString().orEmpty(),
+    )
 
     /** Whether the field still holds [target]'s text where it was sent from. */
     private fun stillThere(ic: InputConnection, target: FieldContext): Boolean {
         val now = if (target.selection) fieldContext(ic)?.takeIf { it.selection } else fieldContext(ic)
         if (now != null && now.start == target.start && now.text == target.text) return true
         // The selection may have collapsed since (the cursor moved): read the span itself.
-        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0) ?: return false
-        if (around.offset < 0) return false
+        val around = ic.getSurroundingText(AraKeyboardLogic.MAX_DRAFT, AraKeyboardLogic.MAX_DRAFT, 0)
+        if (around == null || around.offset < 0) {
+            val (before, selected, after) = parts(ic)
+            return AraKeyboardLogic.stillThereInParts(before, selected, after, selStart, selEnd, target)
+        }
         val from = target.start - around.offset
         val to = target.end - around.offset
         val text = around.text.toString()
