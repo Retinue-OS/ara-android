@@ -45,11 +45,6 @@ data class KeyboardUiState(
     val micDenied: Boolean = false,
     /** The system wants the keyboard to offer its own switch key (issue #32). */
     val showSwitchKey: Boolean = false,
-    /**
-     * The field's text a Process edited (the draft was an instruction about
-     * it): Type it in replaces that text rather than inserting at the cursor.
-     */
-    val replaces: FieldContext? = null,
     /** Where the text goes (the app and field), sent with a Process. */
     val target: FieldTarget? = null,
 )
@@ -220,7 +215,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
 
     private val actions = object : KeyboardActions {
         override fun edit(text: String) {
-            state = state.copy(draft = Draft(text, state.draft.undo), issue = null)
+            state = state.copy(draft = state.draft.edited(text), issue = null)
         }
 
         override fun mic() = toggleMic()
@@ -234,9 +229,9 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
             // The text a Process edited is selected first, so the result
             // replaces it — only while it is still there as it was sent;
             // otherwise the result is inserted at the cursor, overwriting nothing.
-            state.replaces?.let { target -> if (stillThere(ic, target)) ic.setSelection(target.start, target.end) }
+            state.draft.replaces?.let { target -> if (stillThere(ic, target)) ic.setSelection(target.start, target.end) }
             ic.commitText(text, 1)
-            state = state.copy(draft = state.draft.typedIn(), issue = null, replaces = null)
+            state = state.copy(draft = state.draft.typedIn(), issue = null)
         }
 
         override fun pullIn() {
@@ -262,7 +257,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 ic.setSelection(0, whole.length)
                 whole
             }
-            state = state.copy(draft = state.draft.pulledIn(text), issue = null, replaces = null)
+            state = state.copy(draft = state.draft.pulledIn(text), issue = null)
         }
 
         // Paste: into the draft where there is one (to be processed or typed
@@ -291,11 +286,11 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
         }
 
         override fun clear() {
-            state = state.copy(draft = state.draft.cleared(), issue = null, replaces = null)
+            state = state.copy(draft = state.draft.cleared(), issue = null)
         }
 
         override fun undo() {
-            state = state.copy(draft = state.draft.undone(), issue = null, replaces = null)
+            state = state.copy(draft = state.draft.undone(), issue = null)
         }
 
         override fun enter() {
@@ -451,8 +446,7 @@ class AraInputMethodService : InputMethodService(), LifecycleOwner, ViewModelSto
                 if (mine == generation) {
                     state = when (r) {
                         is KeyboardResult.Text -> state.copy(
-                            draft = state.draft.processed(r.text),
-                            replaces = if (r.replaces) field else null,
+                            draft = state.draft.processed(r.text, if (r.replaces) field else null),
                         )
                         is KeyboardResult.Issue -> state.copy(issue = r.issue)
                     }

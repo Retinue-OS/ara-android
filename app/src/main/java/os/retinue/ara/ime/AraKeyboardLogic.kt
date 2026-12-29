@@ -9,13 +9,23 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import os.retinue.ara.web.ShellWebView
 
 /**
  * The Ara keyboard's draft: what the user composes before anything reaches
  * the app's field. [undo] is the text a Process or a Clear replaced, so one
  * tap brings it back; typing the draft in leaves nothing to undo.
+ *
+ * [replaces] is the field's text this draft is to replace (Ara edited it):
+ * Type it in replaces that text rather than inserting at the cursor. It
+ * belongs to the text, so [undo] comes back with its own, [undoReplaces].
  */
-data class Draft(val text: String = "", val undo: String? = null) {
+data class Draft(
+    val text: String = "",
+    val undo: String? = null,
+    val replaces: FieldContext? = null,
+    val undoReplaces: FieldContext? = null,
+) {
 
     val isEmpty: Boolean get() = text.isBlank()
 
@@ -28,25 +38,35 @@ data class Draft(val text: String = "", val undo: String? = null) {
             text.last().isWhitespace() -> text + w
             else -> "$text $w"
         }
-        return Draft(joined, undo)
+        return edited(joined)
     }
 
-    /** Ara's reply replaces the draft; the draft it replaced can be had back. */
-    fun processed(result: String): Draft = Draft(result, undo = text)
+    /** The user changed the text; what it replaces and what undo brings back stay. */
+    fun edited(text: String): Draft = copy(text = text)
+
+    /**
+     * Ara's reply replaces the draft; the draft it replaced can be had back.
+     * [replaces]: the field's text the reply is an edit of, if it is one.
+     */
+    fun processed(result: String, replaces: FieldContext? = null): Draft =
+        Draft(result, undo = text, replaces = replaces, undoReplaces = this.replaces)
 
     /** The clipboard's text appended as it is (no space added: it may be part of a word). */
-    fun pasted(clip: String): Draft = if (clip.isEmpty()) this else Draft(text + clip, undo = text)
+    fun pasted(clip: String): Draft =
+        if (clip.isEmpty()) this else Draft(text + clip, undo = text, replaces = replaces, undoReplaces = replaces)
 
     /** The field's text loaded into the draft; the draft it replaced can be had back. */
-    fun pulledIn(field: String): Draft = Draft(field, undo = text.takeIf { it.isNotEmpty() })
+    fun pulledIn(field: String): Draft =
+        if (text.isEmpty()) Draft(field) else Draft(field, undo = text, undoReplaces = replaces)
 
     /** Cleared by the user; undoable. */
-    fun cleared(): Draft = if (text.isEmpty()) this else Draft("", undo = text)
+    fun cleared(): Draft =
+        if (text.isEmpty()) copy(replaces = null) else Draft("", undo = text, undoReplaces = replaces)
 
     /** The draft went into the app's field: nothing is left, nothing to undo. */
     fun typedIn(): Draft = Draft()
 
-    fun undone(): Draft = undo?.let { Draft(it) } ?: this
+    fun undone(): Draft = undo?.let { Draft(it, replaces = undoReplaces) } ?: this
 }
 
 /**
@@ -98,7 +118,7 @@ object AraKeyboardLogic {
     private val json = Json { ignoreUnknownKeys = true }
 
     /** The marker the Ara app's dashboard WebView puts on its fields (ShellWebView.DASHBOARD_FIELD). */
-    const val DASHBOARD_FIELD = "os.retinue.ara.dashboardField"
+    const val DASHBOARD_FIELD = ShellWebView.DASHBOARD_FIELD
 
     /**
      * What the keyboard may do in a field: Private wins (a password field in

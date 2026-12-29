@@ -42,6 +42,29 @@ class AraKeyboardLogicTest {
     }
 
     @Test
+    fun undoBringsBackWhatTheDraftReplaces() {
+        val field = FieldContext("Hi Mara", 0, 7, selection = false)
+        val edit = Draft("make it formal").processed("Dear Mara", field)
+        assertEquals(field, edit.replaces)
+        // The instruction itself was never an edit of the field.
+        assertNull(edit.undone().replaces)
+        // Changing the edited text keeps it an edit of the field.
+        assertEquals(field, edit.edited("Dear Mara,").replaces)
+        assertEquals(field, edit.dictated("hello").replaces)
+        assertEquals(field, edit.pasted("!").replaces)
+        // Undo after any of these brings back the edit, still one of the field.
+        for (next in listOf(edit.pasted("!"), edit.cleared(), edit.pulledIn("other"), edit.processed("Hello"))) {
+            assertEquals(Draft("Dear Mara", replaces = field), next.undone())
+        }
+        // What came in instead is not an edit of that text, nor is a new draft.
+        assertNull(edit.cleared().replaces)
+        assertNull(edit.edited("").cleared().replaces)
+        assertNull(edit.pulledIn("other").replaces)
+        assertNull(edit.processed("Hello").replaces)
+        assertEquals(Draft(), edit.typedIn())
+    }
+
+    @Test
     fun passwordAndNoLearningFieldsArePrivate() {
         val text = InputType.TYPE_CLASS_TEXT
         assertEquals(FieldKind.Normal, AraKeyboardLogic.fieldKind(text, 0))
